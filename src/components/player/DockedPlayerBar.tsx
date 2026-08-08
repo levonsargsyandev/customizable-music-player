@@ -161,16 +161,14 @@ export default function DockedPlayerBar({
         </div>
 
         <div className="flex items-center gap-1 border-l border-white/10 pl-2">
-          {variant === "fixed" && (
-            <button
-              type="button"
-              onClick={() => setPinned(pinned === "top" ? "bottom" : "top")}
-              title={pinned === "top" ? "Dock to bottom" : "Dock to top"}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-white/50 hover:bg-white/10 hover:text-white"
-            >
-              {pinned === "top" ? <ArrowDownToLine className="h-3.5 w-3.5" /> : <ArrowUpToLine className="h-3.5 w-3.5" />}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setPinned(pinned === "top" ? "bottom" : "top")}
+            title={pinned === "top" ? "Dock to bottom" : "Dock to top"}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/50 hover:bg-white/10 hover:text-white"
+          >
+            {pinned === "top" ? <ArrowDownToLine className="h-3.5 w-3.5" /> : <ArrowUpToLine className="h-3.5 w-3.5" />}
+          </button>
           <button
             type="button"
             onClick={() => setPinned(false)}

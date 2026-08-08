@@ -25,14 +25,19 @@
  *    never escape past that iframe's own box into the host page's real
  *    viewport, only the outer page's CSS on the iframe element itself can
  *    do that.
- *  - "Pinning" is just switching that same iframe's fixed coordinates from
- *    "wherever the placeholder currently is" to "bottom of the viewport" —
- *    a style change, not a DOM move. Because the iframe was never a child
- *    of the placeholder, the placeholder's page being unmounted by the
- *    host's router (client-side navigation) has no effect on it.
+ *  - Pinning does NOT move or resize anything by itself — every embedded
+ *    player stays fully visible exactly where it is, pinned or not. It's
+ *    only once a pinned player's placeholder actually disappears from the
+ *    page (e.g. the host app's router navigated elsewhere) that this same
+ *    iframe switches from "wherever the placeholder was" to a compact bar
+ *    docked at the top/bottom of the real viewport — a style change, not a
+ *    DOM move, so playback is never interrupted.
  *  - Only one player can be pinned at a time. Pinning a second player
  *    un-pins (and, if its placeholder still exists, restores inline)
  *    whichever was pinned before.
+ *  - Only one embedded player plays at a time. Each embed is its own
+ *    isolated iframe with its own audio element, so starting playback in
+ *    one tells every other managed iframe to pause.
  */
 (function () {
   if (window.__indyplayerLoader) return;
@@ -47,7 +52,7 @@
   var currentScript = document.currentScript;
   var ORIGIN = currentScript ? new URL(currentScript.src, window.location.href).origin : window.location.origin;
 
-  // placeholder element -> { playerId, iframe, placeholder, height, lastRect }
+  // placeholder element -> { playerId, iframe, placeholder, height, lastRect, docked, position }
   var entries = new Map();
   var pinnedPlaceholder = null;
   var rafHandle = null;
@@ -69,7 +74,15 @@
     placeholder.style.maxWidth = INLINE_MAX_WIDTH + "px";
     placeholder.style.height = DEFAULT_HEIGHT + "px";
 
-    var entry = { playerId: playerId, iframe: iframe, placeholder: placeholder, height: DEFAULT_HEIGHT, lastRect: null };
+    var entry = {
+      playerId: playerId,
+      iframe: iframe,
+      placeholder: placeholder,
+      height: DEFAULT_HEIGHT,
+      lastRect: null,
+      docked: false,
+      position: "bottom",
+    };
     entries.set(placeholder, entry);
     positionInline(entry, true);
     return entry;
@@ -77,7 +90,7 @@
 
   function applyHeight(entry) {
     entry.iframe.style.height = entry.height + "px";
-    if (entry.placeholder !== pinnedPlaceholder) entry.placeholder.style.height = entry.height + "px";
+    if (!entry.docked) entry.placeholder.style.height = entry.height + "px";
   }
 
   function positionInline(entry, force) {
@@ -97,19 +110,32 @@
 
   function positionDock(entry) {
     entry.lastRect = null;
-    entry.iframe.style.top = "";
+    entry.iframe.style.top = entry.position === "top" ? "0px" : "";
+    entry.iframe.style.bottom = entry.position === "top" ? "" : "0px";
     entry.iframe.style.left = "0px";
     entry.iframe.style.right = "0px";
-    entry.iframe.style.bottom = "0px";
     entry.iframe.style.width = "100%";
     entry.iframe.style.borderRadius = "0px";
     entry.iframe.style.display = "block";
     applyHeight(entry);
   }
 
+  function sendMode(entry, mode) {
+    entry.iframe.contentWindow.postMessage({ source: HOST_MESSAGE_SOURCE, type: "mode", mode: mode, playerId: entry.playerId }, ORIGIN);
+  }
+
+  function dockIfOrphaned(entry) {
+    if (entry.placeholder !== pinnedPlaceholder) return;
+    if (entry.placeholder.isConnected) return;
+    if (entry.docked) return;
+    entry.docked = true;
+    positionDock(entry);
+    sendMode(entry, "docked");
+  }
+
   function tick() {
     entries.forEach(function (entry) {
-      if (entry.placeholder === pinnedPlaceholder) return;
+      if (entry.docked) return;
       if (!entry.placeholder.isConnected) return;
       positionInline(entry, false);
     });
@@ -124,20 +150,19 @@
       var playerId = placeholder.getAttribute("data-indyplayer-id");
       if (!playerId) continue;
 
-      // The currently-pinned player's origin spot shouldn't get a second,
-      // independent iframe of the same player — that would just be a
-      // separate, out-of-sync playback session running alongside it.
-      if (pinnedPlaceholder) {
-        var pinnedEntry = entries.get(pinnedPlaceholder);
-        if (pinnedEntry && pinnedEntry.playerId === playerId) continue;
-      }
-
+      // Every placeholder is its own independent widget instance, even when
+      // several of them reference the same player (e.g. the same playlist
+      // shared in more than one feed post) — each gets its own iframe.
+      // Cross-iframe pause coordination (the "playing" message below) is
+      // what keeps two instances of the same player from audibly
+      // overlapping, not deduping by playerId here.
       createEntry(placeholder, playerId);
     }
 
     entries.forEach(function (entry, placeholder) {
+      dockIfOrphaned(entry);
       if (placeholder.isConnected) return;
-      if (placeholder === pinnedPlaceholder) return; // keep the docked one alive
+      if (entry.docked) return; // relocated to the dock, keep it alive
       entry.iframe.remove();
       entries.delete(placeholder);
     });
@@ -154,30 +179,25 @@
     return null;
   }
 
-  function pin(entry) {
+  function pin(entry, position) {
     if (pinnedPlaceholder && pinnedPlaceholder !== entry.placeholder) {
       var prev = entries.get(pinnedPlaceholder);
       if (prev) unpinEntry(prev, true);
     }
     pinnedPlaceholder = entry.placeholder;
-    positionDock(entry);
-    entry.iframe.contentWindow.postMessage(
-      { source: HOST_MESSAGE_SOURCE, type: "mode", mode: "docked", playerId: entry.playerId },
-      ORIGIN,
-    );
+    entry.position = position === "top" ? "top" : "bottom";
+    if (entry.docked) positionDock(entry);
+    // If still connected/inline, nothing to reposition yet — dockIfOrphaned
+    // takes over the moment its placeholder actually disappears.
   }
 
   function unpinEntry(entry, silent) {
     if (pinnedPlaceholder === entry.placeholder) pinnedPlaceholder = null;
 
     if (entry.placeholder.isConnected) {
+      entry.docked = false;
       positionInline(entry, true);
-      if (!silent) {
-        entry.iframe.contentWindow.postMessage(
-          { source: HOST_MESSAGE_SOURCE, type: "mode", mode: "inline", playerId: entry.playerId },
-          ORIGIN,
-        );
-      }
+      if (!silent) sendMode(entry, "inline");
     } else {
       entry.iframe.remove();
       entries.delete(entry.placeholder);
@@ -194,7 +214,7 @@
       var sized = findEntryByWindow(event.source);
       if (sized) {
         sized.height = data.height;
-        if (sized.placeholder === pinnedPlaceholder) positionDock(sized);
+        if (sized.docked) positionDock(sized);
         else positionInline(sized, true);
       }
       return;
@@ -202,13 +222,25 @@
 
     if (data.type === "pin") {
       var toPin = findEntryByWindow(event.source);
-      if (toPin) pin(toPin);
+      if (toPin) pin(toPin, data.position);
       return;
     }
 
     if (data.type === "unpin") {
       var toUnpin = findEntryByWindow(event.source);
       if (toUnpin && pinnedPlaceholder === toUnpin.placeholder) unpinEntry(toUnpin, false);
+      return;
+    }
+
+    if (data.type === "playing") {
+      var playingEntry = findEntryByWindow(event.source);
+      entries.forEach(function (entry) {
+        if (entry === playingEntry) return;
+        entry.iframe.contentWindow.postMessage(
+          { source: HOST_MESSAGE_SOURCE, type: "pause", playerId: entry.playerId },
+          ORIGIN,
+        );
+      });
       return;
     }
   });
