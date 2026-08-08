@@ -47,7 +47,7 @@ export default function TransportControls({ player, showPin = true }: { player: 
           value={Math.min(time, duration || 0)}
           onChange={(e) => seek(Number(e.target.value))}
           disabled={!isActive}
-          className="seek-slider h-1.5 flex-1 accent-white disabled:opacity-40"
+          className="seek-slider h-1.5 min-w-0 flex-1 accent-white disabled:opacity-40"
           style={{ ["--progress" as string]: `${progress}%` }}
           aria-label="Seek"
         />

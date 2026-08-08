@@ -10,3 +10,4 @@ node_modules
 # Local player data/storage (stand-in for Bunny.net / a real DB, for now)
 /data
 /storage
+.vercel
