@@ -1,0 +1,12 @@
+node_modules
+.next
+.env
+.env.local
+.env.production
+*.log
+.DS_Store
+*.tsbuildinfo
+
+# Local player data/storage (stand-in for Bunny.net / a real DB, for now)
+/data
+/storage

@@ -1,0 +1,126 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-black text-white;
+}
+
+/* ---- Player range inputs (seek bar, volume, EQ faders) ----
+   Tailwind can't fill a track by percentage or restyle vertical sliders,
+   so these are hand-rolled, WebKit + Gecko, deliberately grayscale only. */
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.5);
+  outline-offset: 2px;
+}
+
+.seek-slider {
+  --progress: 0%;
+}
+/* The fill MUST live on the track pseudo-element, not the input's own
+   background — WebKit paints ::-webkit-slider-runnable-track opaquely on
+   top of the input box, so a background set on .seek-slider itself is
+   completely invisible (this was the "black on black" bug). Custom
+   properties inherit into pseudo-elements, so --progress still reaches it. */
+.seek-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0.9) var(--progress),
+    rgba(255, 255, 255, 0.2) var(--progress)
+  );
+}
+.seek-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  height: 12px;
+  width: 12px;
+  margin-top: -3px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.6);
+}
+.seek-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.15);
+}
+.seek-slider::-moz-range-progress {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.9);
+}
+.seek-slider::-moz-range-thumb {
+  height: 12px;
+  width: 12px;
+  border: none;
+  border-radius: 9999px;
+  background: #ffffff;
+}
+
+.volume-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+.volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  height: 10px;
+  width: 10px;
+  margin-top: -3px;
+  border-radius: 9999px;
+  background: #ffffff;
+}
+.volume-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+.volume-slider::-moz-range-thumb {
+  height: 10px;
+  width: 10px;
+  border: none;
+  border-radius: 9999px;
+  background: #ffffff;
+}
+
+.eq-slider {
+  writing-mode: vertical-lr;
+}
+.eq-slider::-webkit-slider-runnable-track {
+  width: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+.eq-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  height: 10px;
+  width: 10px;
+  margin-left: -3px;
+  border-radius: 9999px;
+  background: #ffffff;
+}
+.eq-slider::-moz-range-track {
+  width: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+.eq-slider::-moz-range-thumb {
+  height: 10px;
+  width: 10px;
+  border: none;
+  border-radius: 9999px;
+  background: #ffffff;
+}
