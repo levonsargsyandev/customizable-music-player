@@ -33,22 +33,7 @@ function VolumeIcon({ volume }: { volume: number }) {
  * adjacent `sticky top-0` siblings stack naturally without overlapping.
  * Without this, a `fixed top-0` bar would sit on top of (and hide) the nav.
  */
-export default function DockedPlayerBar({
-  stackBelowNav = false,
-  variant = "fixed",
-}: {
-  stackBelowNav?: boolean;
-  /**
-   * "fixed" (default): the standalone in-app dock — pins itself to the
-   * viewport edge via `position: fixed`, used in the admin layout and when
-   * an /embed page is visited directly (not through loader.js).
-   *
-   * "fill": rendered inside an iframe that loader.js has already moved to
-   * the host page's <body> and positioned itself — this just fills that
-   * box naturally instead of adding its own fixed positioning on top.
-   */
-  variant?: "fixed" | "fill";
-}) {
+export default function DockedPlayerBar({ stackBelowNav = false }: { stackBelowNav?: boolean }) {
   const activePlayer = usePlayerStore((s) => s.activePlayer);
   const activeTrackIndex = usePlayerStore((s) => s.activeTrackIndex);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
@@ -63,8 +48,7 @@ export default function DockedPlayerBar({
   const setVolume = usePlayerStore((s) => s.setVolume);
   const setPinned = usePlayerStore((s) => s.setPinned);
 
-  if (!activePlayer) return null;
-  if (variant === "fixed" && !pinned) return null;
+  if (!pinned || !activePlayer) return null;
 
   const track = activePlayer.tracks[activeTrackIndex];
   const cover = track ? trackCover(track, activePlayer) : "/placeholders/album-cover.svg";
@@ -73,17 +57,14 @@ export default function DockedPlayerBar({
   const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
   const canStep = activePlayer.tracks.length > 1;
 
-  const outerClassName =
-    variant === "fill"
-      ? "w-full border-white/10 bg-gradient-to-b from-neutral-900/95 to-black/95 backdrop-blur-xl"
-      : `inset-x-0 z-50 border-white/10 bg-gradient-to-b from-neutral-900/95 to-black/95 backdrop-blur-xl ${
-          pinned === "top"
-            ? `${stackBelowNav ? "sticky" : "fixed"} top-0 border-b`
-            : "fixed bottom-0 border-t"
-        }`;
-
   return (
-    <div className={outerClassName}>
+    <div
+      className={`inset-x-0 z-50 border-white/10 bg-gradient-to-b from-neutral-900/95 to-black/95 backdrop-blur-xl ${
+        pinned === "top"
+          ? `${stackBelowNav ? "sticky" : "fixed"} top-0 border-b`
+          : "fixed bottom-0 border-t"
+      }`}
+    >
       <div className="mx-auto flex max-w-5xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4">
         <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg">
           <Image src={cover} alt="" fill sizes="40px" className="object-cover" />
