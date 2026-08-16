@@ -6,6 +6,7 @@ node_modules
 *.log
 .DS_Store
 *.tsbuildinfo
+next-env.d.ts
 
 # Local player data/storage (stand-in for Bunny.net / a real DB, for now)
 /data
