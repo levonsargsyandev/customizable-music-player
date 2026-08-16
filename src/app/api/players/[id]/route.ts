@@ -1,15 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { deletePlayer, getPlayer, updatePlayer } from "@/lib/player/db";
 import { deletePlayerFiles } from "@/lib/player/storage";
+import { getSessionUser, unauthorizedResponse } from "@/lib/firebase/session";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) return unauthorizedResponse();
+
   const { id } = await params;
-  const player = await getPlayer(id);
+  const player = await getPlayer(id, user.uid);
   if (!player) return NextResponse.json({ error: "Player not found" }, { status: 404 });
   return NextResponse.json({ player });
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) return unauthorizedResponse();
+
   const { id } = await params;
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") {
@@ -21,7 +28,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if ("kind" in body && (body.kind === "album" || body.kind === "mix")) patch.kind = body.kind;
 
   try {
-    const player = await updatePlayer(id, patch);
+    const player = await updatePlayer(id, user.uid, patch);
     return NextResponse.json({ player });
   } catch {
     return NextResponse.json({ error: "Player not found" }, { status: 404 });
@@ -29,8 +36,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) return unauthorizedResponse();
+
   const { id } = await params;
-  const removed = await deletePlayer(id);
+  const removed = await deletePlayer(id, user.uid);
   if (!removed) return NextResponse.json({ error: "Player not found" }, { status: 404 });
   await deletePlayerFiles(id);
   return NextResponse.json({ ok: true });

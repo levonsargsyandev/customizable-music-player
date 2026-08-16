@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPlayer, updatePlayer } from "@/lib/player/db";
 import { deleteImageByUrl, saveImage } from "@/lib/player/storage";
+import { getSessionUser, unauthorizedResponse } from "@/lib/firebase/session";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) return unauthorizedResponse();
+
   const { id } = await params;
-  const player = await getPlayer(id);
+  const player = await getPlayer(id, user.uid);
   if (!player) return NextResponse.json({ error: "Player not found" }, { status: 404 });
 
   const form = await req.formData();
@@ -21,19 +25,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const previousCover = player.cover?.url;
-  const updated = await updatePlayer(id, { cover });
+  const updated = await updatePlayer(id, user.uid, { cover });
   if (previousCover) await deleteImageByUrl(previousCover);
 
   return NextResponse.json({ player: updated });
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) return unauthorizedResponse();
+
   const { id } = await params;
-  const player = await getPlayer(id);
+  const player = await getPlayer(id, user.uid);
   if (!player) return NextResponse.json({ error: "Player not found" }, { status: 404 });
 
   const previousCover = player.cover?.url;
-  const updated = await updatePlayer(id, { cover: null });
+  const updated = await updatePlayer(id, user.uid, { cover: null });
   if (previousCover) await deleteImageByUrl(previousCover);
 
   return NextResponse.json({ player: updated });

@@ -32,16 +32,11 @@ export interface Player {
   subtitle: string | null;
   cover: ImageRef | null;
   tracks: Track[];
+  order: number;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface Settings {
   logo: ImageRef | null;
-}
-
-export interface Db {
-  version: 1;
-  players: Player[];
-  settings: Settings;
 }

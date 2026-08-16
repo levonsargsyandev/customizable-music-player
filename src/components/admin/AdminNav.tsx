@@ -1,7 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { onAuthStateChanged, signOut } from "firebase/auth";
+import { LogOut } from "lucide-react";
+import { getFirebaseAuth } from "@/lib/firebase/client";
 
 const LINKS = [
   { href: "/players", label: "Players" },
@@ -11,6 +15,17 @@ const LINKS = [
 
 export default function AdminNav() {
   const pathname = usePathname();
+  const router = useRouter();
+  const [email, setEmail] = useState<string | null>(null);
+
+  useEffect(() => onAuthStateChanged(getFirebaseAuth(), (user) => setEmail(user?.email ?? null)), []);
+
+  async function handleSignOut() {
+    await signOut(getFirebaseAuth());
+    await fetch("/api/auth/session", { method: "DELETE" });
+    router.push("/login");
+    router.refresh();
+  }
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-neutral-950/90 backdrop-blur-xl">
@@ -32,6 +47,17 @@ export default function AdminNav() {
             );
           })}
         </nav>
+        <div className="ml-auto flex items-center gap-3">
+          {email && <span className="hidden truncate text-xs text-white/40 sm:inline">{email}</span>}
+          <button
+            type="button"
+            onClick={handleSignOut}
+            title="Sign out"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
       </div>
     </header>
   );

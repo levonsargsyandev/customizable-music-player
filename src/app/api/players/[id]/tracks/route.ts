@@ -5,6 +5,7 @@ import { addTrack, getPlayer } from "@/lib/player/db";
 import { audioPath, audioUrl, ensureTmpDir, TMP_DIR } from "@/lib/player/storage";
 import { SUPPORTED_AUDIO_EXTENSIONS, transcodeToMp3 } from "@/lib/player/transcode";
 import type { Track } from "@/lib/player/types";
+import { getSessionUser, unauthorizedResponse } from "@/lib/firebase/session";
 
 // fs + ffmpeg require the Node.js runtime, not the Edge runtime.
 export const runtime = "nodejs";
@@ -22,8 +23,11 @@ function titleFromFilename(filename: string): string {
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) return unauthorizedResponse();
+
   const { id: playerId } = await params;
-  const player = await getPlayer(playerId);
+  const player = await getPlayer(playerId, user.uid);
   if (!player) return NextResponse.json({ error: "Player not found" }, { status: 404 });
 
   const form = await req.formData();
@@ -69,7 +73,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           bitrateKbps,
         },
       };
-      await addTrack(playerId, track);
+      await addTrack(playerId, user.uid, track);
       results.push({ filename: file.name, ok: true });
     } catch (err) {
       results.push({ filename: file.name, ok: false, error: (err as Error).message });
@@ -78,6 +82,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
   }
 
-  const updated = await getPlayer(playerId);
+  const updated = await getPlayer(playerId, user.uid);
   return NextResponse.json({ player: updated, results });
 }

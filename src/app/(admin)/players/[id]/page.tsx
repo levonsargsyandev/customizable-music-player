@@ -1,5 +1,6 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getPlayer, getSettings } from "@/lib/player/db";
+import { getSessionUser } from "@/lib/firebase/session";
 import PlayerMetaForm from "@/components/admin/PlayerMetaForm";
 import TrackManager from "@/components/admin/TrackManager";
 import PlayerView from "@/components/player/PlayerView";
@@ -7,8 +8,11 @@ import PlayerView from "@/components/player/PlayerView";
 export const dynamic = "force-dynamic";
 
 export default async function PlayerEditPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+
   const { id } = await params;
-  const [player, settings] = await Promise.all([getPlayer(id), getSettings()]);
+  const [player, settings] = await Promise.all([getPlayer(id, user.uid), getSettings(user.uid)]);
   if (!player) notFound();
 
   return (

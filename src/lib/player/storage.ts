@@ -18,8 +18,8 @@ function audioDir(playerId: string) {
   return path.join(STORAGE_ROOT, "audio", playerId);
 }
 
-function imageDir(playerId: string) {
-  return path.join(STORAGE_ROOT, "images", playerId);
+function imageDir(scopeId: string) {
+  return path.join(STORAGE_ROOT, "images", scopeId);
 }
 
 export function audioPath(playerId: string, trackId: string) {
@@ -30,12 +30,14 @@ export function audioUrl(playerId: string, trackId: string) {
   return `/api/files/audio/${playerId}/${trackId}.mp3`;
 }
 
-export function imagePath(playerId: string, imageId: string, ext: string) {
-  return path.join(imageDir(playerId), `${imageId}${ext}`);
+// `scopeId` is a player id for a player/track cover, or a user's uid for
+// their profile logo.
+export function imagePath(scopeId: string, imageId: string, ext: string) {
+  return path.join(imageDir(scopeId), `${imageId}${ext}`);
 }
 
-export function imageUrl(playerId: string, imageId: string, ext: string) {
-  return `/api/files/images/${playerId}/${imageId}${ext}`;
+export function imageUrl(scopeId: string, imageId: string, ext: string) {
+  return `/api/files/images/${scopeId}/${imageId}${ext}`;
 }
 
 export async function ensureTmpDir() {
@@ -59,22 +61,18 @@ export async function deleteImageByUrl(url: string) {
   await fs.rm(filePath, { force: true });
 }
 
-export async function saveImage(playerId: string, file: File): Promise<ImageRef> {
+// `scopeId` is a player id for a player/track cover, or a user's uid for
+// their profile logo — either way it's just an opaque folder key under
+// images/, so one function serves both without needing a separate
+// "global" pseudo-scope.
+export async function saveImage(scopeId: string, file: File): Promise<ImageRef> {
   const ext = IMAGE_MIME_EXT[file.type];
   if (!ext) {
     throw new Error(`Unsupported image type: ${file.type || "unknown"}`);
   }
   const imageId = crypto.randomUUID();
-  const dest = imagePath(playerId, imageId, ext);
+  const dest = imagePath(scopeId, imageId, ext);
   await fs.mkdir(path.dirname(dest), { recursive: true });
   await fs.writeFile(dest, Buffer.from(await file.arrayBuffer()));
-  return { url: imageUrl(playerId, imageId, ext) };
-}
-
-// Not tied to any single player — reuses the same images/ tree under a
-// fixed pseudo-id so it flows through the same serving/delete-by-url paths.
-const GLOBAL_IMAGE_SCOPE = "_global";
-
-export function saveGlobalImage(file: File): Promise<ImageRef> {
-  return saveImage(GLOBAL_IMAGE_SCOPE, file);
+  return { url: imageUrl(scopeId, imageId, ext) };
 }

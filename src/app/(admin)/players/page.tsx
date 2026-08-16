@@ -1,11 +1,16 @@
+import { redirect } from "next/navigation";
 import { listPlayers } from "@/lib/player/db";
+import { getSessionUser } from "@/lib/firebase/session";
 import CreatePlayerForm from "@/components/admin/CreatePlayerForm";
 import PlayersGrid from "@/components/admin/PlayersGrid";
 
 export const dynamic = "force-dynamic";
 
 export default async function PlayersPage() {
-  const players = await listPlayers();
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+
+  const players = await listPlayers(user.uid);
 
   return (
     <div className="flex flex-col gap-6">

@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// The browser never talks to Firestore directly in this app — every read
+// and write goes through Next.js Route Handlers using the Admin SDK
+// (src/lib/firebase/admin.ts), which authenticates as a trusted server and
+// bypasses these rules entirely. That's what makes "deny everything" both
+// correct and sufficient here: there is no legitimate client-side access
+// pattern to carve an exception for. If that ever changes (e.g. a future
+// client-side Firestore read is added), these rules need to be revisited
+// alongside it, not before.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
