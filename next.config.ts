@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
     // uploads are restricted to raster formats (jpg/png/webp/gif) in
     // src/lib/player/storage.ts, so this doesn't expose SVG upload/render.
     dangerouslyAllowSVG: true,
+    remotePatterns: process.env.BUNNY_PULL_ZONE_HOSTNAME
+      ? [{ protocol: "https", hostname: process.env.BUNNY_PULL_ZONE_HOSTNAME }]
+      : [],
   },
 };
 

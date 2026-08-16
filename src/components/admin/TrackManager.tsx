@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ImagePlus, Trash2, UploadCloud } from "lucide-react";
+import { ImagePlus, Loader2, Trash2, UploadCloud } from "lucide-react";
 import type { Player, Track } from "@/lib/player/types";
 import { trackCover, trackTitle } from "@/lib/player/fallbacks";
 import { formatTime } from "@/lib/player/format";
@@ -56,7 +56,11 @@ export default function TrackManager({ player }: { player: Player }) {
           dragOver ? "border-white/40 bg-white/10" : "border-white/15 hover:border-white/30"
         }`}
       >
-        <UploadCloud className="h-6 w-6 text-white/40" />
+        {uploading ? (
+          <Loader2 className="h-6 w-6 animate-spin text-white/40" />
+        ) : (
+          <UploadCloud className="h-6 w-6 text-white/40" />
+        )}
         <p className="text-sm text-white/70">
           {uploading ? "Uploading and transcoding…" : "Drop audio files here, or click to browse"}
         </p>
@@ -64,7 +68,7 @@ export default function TrackManager({ player }: { player: Player }) {
         <input
           ref={fileInputRef}
           type="file"
-          accept="audio/*"
+          accept="audio/*,.mp3,.wav,.wma,.aac,.m4a,.flac,.ogg,.aiff"
           multiple
           className="hidden"
           onChange={(e) => e.target.files && uploadFiles(e.target.files)}

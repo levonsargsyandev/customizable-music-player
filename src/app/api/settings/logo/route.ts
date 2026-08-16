@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSettings, updateSettings } from "@/lib/player/db";
-import { deleteImageByUrl, saveImage } from "@/lib/player/storage";
+import { deleteImageByUrl, uploadLogo } from "@/lib/player/storage";
 import { getSessionUser, unauthorizedResponse } from "@/lib/firebase/session";
 
 export async function POST(req: NextRequest) {
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
 
   let logo;
   try {
-    logo = await saveImage(user.uid, file);
+    logo = await uploadLogo(user.uid, file);
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }

@@ -38,7 +38,7 @@ export async function DELETE(
   try {
     const { player, track } = await deleteTrack(id, trackId, user.uid);
     if (!track) return NextResponse.json({ error: "Track not found" }, { status: 404 });
-    await deleteTrackAudio(id, trackId);
+    await deleteTrackAudio(user.uid, id, trackId);
     if (track.cover?.url) await deleteImageByUrl(track.cover.url);
     return NextResponse.json({ player });
   } catch {

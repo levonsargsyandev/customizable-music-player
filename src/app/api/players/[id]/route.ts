@@ -42,6 +42,6 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const { id } = await params;
   const removed = await deletePlayer(id, user.uid);
   if (!removed) return NextResponse.json({ error: "Player not found" }, { status: 404 });
-  await deletePlayerFiles(id);
+  await deletePlayerFiles(user.uid, id);
   return NextResponse.json({ ok: true });
 }

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
 import { addTrack, getPlayer } from "@/lib/player/db";
-import { audioPath, audioUrl, ensureTmpDir, TMP_DIR } from "@/lib/player/storage";
+import { ensureTmpDir, TMP_DIR, uploadTrackAudio } from "@/lib/player/storage";
 import { SUPPORTED_AUDIO_EXTENSIONS, transcodeToMp3 } from "@/lib/player/transcode";
 import type { Track } from "@/lib/player/types";
 import { getSessionUser, unauthorizedResponse } from "@/lib/firebase/session";
@@ -48,12 +48,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
 
     const trackId = crypto.randomUUID();
-    const tmpPath = path.join(TMP_DIR, `${trackId}${ext}`);
+    const tmpIn = path.join(TMP_DIR, `${trackId}-in${ext}`);
+    const tmpOut = path.join(TMP_DIR, `${trackId}-out.mp3`);
 
     try {
-      await fs.writeFile(tmpPath, Buffer.from(await file.arrayBuffer()));
-      const outputPath = audioPath(playerId, trackId);
-      const { durationSec, sizeBytes, bitrateKbps, tagTitle, tagArtist } = await transcodeToMp3(tmpPath, outputPath);
+      await fs.writeFile(tmpIn, Buffer.from(await file.arrayBuffer()));
+      const { durationSec, sizeBytes, bitrateKbps, tagTitle, tagArtist } = await transcodeToMp3(tmpIn, tmpOut);
+      const { url } = await uploadTrackAudio(user.uid, playerId, trackId, tmpOut);
 
       const now = new Date().toISOString();
       const track: Track = {
@@ -68,7 +69,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         audio: {
           originalFilename: file.name,
           mimeType: "audio/mpeg",
-          url: audioUrl(playerId, trackId),
+          url,
           sizeBytes,
           bitrateKbps,
         },
@@ -78,7 +79,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     } catch (err) {
       results.push({ filename: file.name, ok: false, error: (err as Error).message });
     } finally {
-      await fs.rm(tmpPath, { force: true });
+      await fs.rm(tmpIn, { force: true });
+      await fs.rm(tmpOut, { force: true });
     }
   }
 

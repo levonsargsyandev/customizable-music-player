@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPlayer, updatePlayer } from "@/lib/player/db";
-import { deleteImageByUrl, saveImage } from "@/lib/player/storage";
+import { deleteImageByUrl, uploadPlayerCover } from "@/lib/player/storage";
 import { getSessionUser, unauthorizedResponse } from "@/lib/firebase/session";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   let cover;
   try {
-    cover = await saveImage(id, file);
+    cover = await uploadPlayerCover(user.uid, id, file);
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }

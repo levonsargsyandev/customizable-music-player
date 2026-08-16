@@ -8,7 +8,7 @@ node_modules
 *.tsbuildinfo
 next-env.d.ts
 
-# Local player data/storage (stand-in for Bunny.net / a real DB, for now)
+# Leftover from before Firestore/Bunny.net migrations — no code writes here anymore.
 /data
 /storage
 .vercel

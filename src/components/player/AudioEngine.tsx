@@ -34,5 +34,12 @@ export default function AudioEngine() {
     };
   }, [handleTimeUpdate, handleEnded]);
 
-  return <audio ref={audioRef} preload="metadata" className="hidden" />;
+  // crossOrigin is required once audio is served from Bunny's CDN (a
+  // different origin): ensureAudioGraph() routes playback through a
+  // MediaElementAudioSourceNode for the EQ, and a cross-origin <audio>
+  // element with no crossOrigin attribute is CORS-tainted — the Web Audio
+  // graph then silently outputs silence instead of erroring. Requires the
+  // Bunny Pull Zone to send CORS headers, or the browser refuses to load the
+  // resource at all.
+  return <audio ref={audioRef} preload="metadata" crossOrigin="anonymous" className="hidden" />;
 }
