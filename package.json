@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Embeddable music player module — Next.js, local storage for now",
   "private": true,
+  "overrides": {
+    "jose": "5.10.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
