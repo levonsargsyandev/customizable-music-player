@@ -357,6 +357,15 @@
   function unpin(entry, replaced) {
     if (pinnedEntry !== entry) return;
     pinnedEntry = null;
+    // A direct close (not a replace-by-another-pin) should stop playback too —
+    // otherwise the audio keeps playing with no visible control left to stop
+    // it until the user navigates back to wherever it's embedded.
+    if (!replaced) {
+      entry.iframe.contentWindow.postMessage(
+        { source: HOST_MESSAGE_SOURCE, type: "pause", playerId: entry.playerId },
+        ORIGIN,
+      );
+    }
     entry.iframe.contentWindow.postMessage(
       { source: HOST_MESSAGE_SOURCE, type: "forceUnpin", playerId: entry.playerId },
       ORIGIN,

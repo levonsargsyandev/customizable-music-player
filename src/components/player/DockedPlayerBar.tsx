@@ -42,6 +42,7 @@ export default function DockedPlayerBar({ stackBelowNav = false }: { stackBelowN
   const volume = usePlayerStore((s) => s.volume);
   const pinned = usePlayerStore((s) => s.pinned);
   const toggle = usePlayerStore((s) => s.toggle);
+  const pause = usePlayerStore((s) => s.pause);
   const next = usePlayerStore((s) => s.next);
   const prev = usePlayerStore((s) => s.prev);
   const seek = usePlayerStore((s) => s.seek);
@@ -152,7 +153,10 @@ export default function DockedPlayerBar({ stackBelowNav = false }: { stackBelowN
           </button>
           <button
             type="button"
-            onClick={() => setPinned(false)}
+            onClick={() => {
+              pause();
+              setPinned(false);
+            }}
             title="Unpin"
             className="flex h-8 w-8 items-center justify-center rounded-full text-white/50 hover:bg-white/10 hover:text-white"
           >
