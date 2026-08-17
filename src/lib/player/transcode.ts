@@ -8,17 +8,6 @@ if (ffmpegPath) {
   ffmpeg.setFfmpegPath(ffmpegPath);
 }
 
-export const SUPPORTED_AUDIO_EXTENSIONS = [
-  ".mp3",
-  ".wav",
-  ".wma",
-  ".aac",
-  ".m4a",
-  ".flac",
-  ".ogg",
-  ".aiff",
-];
-
 export interface TranscodeResult {
   durationSec: number;
   sizeBytes: number;

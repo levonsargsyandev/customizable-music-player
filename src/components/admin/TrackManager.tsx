@@ -8,40 +8,100 @@ import type { Player, Track } from "@/lib/player/types";
 import { trackCover, trackTitle } from "@/lib/player/fallbacks";
 import { formatTime } from "@/lib/player/format";
 import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { SUPPORTED_AUDIO_EXTENSIONS } from "@/lib/player/audioFormats";
 
-interface UploadResult {
+interface UploadItem {
   filename: string;
-  ok: boolean;
+  status: "uploading" | "processing" | "done" | "error";
+  progress: number;
   error?: string;
+}
+
+// XMLHttpRequest, not fetch — fetch has no upload-progress event, and this
+// PUT goes straight to Bunny (not through a Vercel function), so there's no
+// size limit to work around here, only a progress bar to drive.
+function uploadWithProgress(url: string, accessKey: string, file: File, onProgress: (pct: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("AccessKey", accessKey);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload failed: ${xhr.status}`)));
+    xhr.onerror = () => reject(new Error("Network error during upload"));
+    xhr.send(file);
+  });
+}
+
+function extOf(filename: string): string {
+  const dot = filename.lastIndexOf(".");
+  return dot > 0 ? filename.slice(dot).toLowerCase() : "";
 }
 
 export default function TrackManager({ player }: { player: Player }) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
-  const [results, setResults] = useState<UploadResult[] | null>(null);
+  const [items, setItems] = useState<UploadItem[] | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
   const uploadFiles = async (files: FileList | File[]) => {
-    if (files.length === 0) return;
+    const list = Array.from(files);
+    if (list.length === 0) return;
     setUploading(true);
-    setResults(null);
-    const form = new FormData();
-    Array.from(files).forEach((file) => form.append("audio", file));
-    try {
-      const res = await fetch(`/api/players/${player.id}/tracks`, { method: "POST", body: form });
-      const data = await res.json();
-      setResults(data.results ?? []);
-      router.refresh();
-    } finally {
-      setUploading(false);
+    const progress: UploadItem[] = list.map((f) => ({ filename: f.name, status: "uploading", progress: 0 }));
+    setItems(progress);
+    const update = (index: number, patch: Partial<UploadItem>) => {
+      progress[index] = { ...progress[index], ...patch };
+      setItems([...progress]);
+    };
+
+    // Sequential, not concurrent — each file uploads straight to Bunny
+    // (bypassing Vercel's 4.5MB function body limit) then gets transcoded
+    // server-side, one at a time. A bulk selection no longer risks one
+    // oversized combined request; it's just several small ones in a row.
+    for (let i = 0; i < list.length; i++) {
+      const file = list[i];
+      const ext = extOf(file.name);
+      if (!SUPPORTED_AUDIO_EXTENSIONS.includes(ext)) {
+        update(i, { status: "error", error: `Unsupported format: ${ext || "unknown"}` });
+        continue;
+      }
+
+      try {
+        const target = await fetch(`/api/players/${player.id}/tracks/upload-url`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ext }),
+        }).then((r) => r.json());
+        if (target.error) throw new Error(target.error);
+
+        await uploadWithProgress(target.uploadUrl, target.accessKey, file, (pct) => update(i, { progress: pct }));
+        update(i, { status: "processing" });
+
+        const result = await fetch(`/api/players/${player.id}/tracks/finalize`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ uploadId: target.uploadId, ext, originalFilename: file.name }),
+        }).then((r) => r.json());
+        if (!result.ok) throw new Error(result.error || "Failed to process track");
+
+        update(i, { status: "done" });
+      } catch (err) {
+        update(i, { status: "error", error: (err as Error).message });
+      }
     }
+
+    router.refresh();
+    setUploading(false);
   };
 
   return (
     <div className="flex flex-col gap-4">
       <div
         onDragOver={(e) => {
+          if (uploading) return;
           e.preventDefault();
           setDragOver(true);
         }}
@@ -49,11 +109,14 @@ export default function TrackManager({ player }: { player: Player }) {
         onDrop={(e) => {
           e.preventDefault();
           setDragOver(false);
+          if (uploading) return;
           uploadFiles(e.dataTransfer.files);
         }}
-        onClick={() => fileInputRef.current?.click()}
-        className={`flex cursor-pointer flex-col items-center gap-2 rounded-2xl border border-dashed p-8 text-center transition-colors ${
-          dragOver ? "border-white/40 bg-white/10" : "border-white/15 hover:border-white/30"
+        onClick={() => !uploading && fileInputRef.current?.click()}
+        className={`flex flex-col items-center gap-2 rounded-2xl border border-dashed p-8 text-center transition-colors ${
+          uploading
+            ? "cursor-not-allowed border-white/10 opacity-60"
+            : `cursor-pointer ${dragOver ? "border-white/40 bg-white/10" : "border-white/15 hover:border-white/30"}`
         }`}
       >
         {uploading ? (
@@ -70,17 +133,20 @@ export default function TrackManager({ player }: { player: Player }) {
           type="file"
           accept="audio/*,.mp3,.wav,.wma,.aac,.m4a,.flac,.ogg,.aiff"
           multiple
+          disabled={uploading}
           className="hidden"
           onChange={(e) => e.target.files && uploadFiles(e.target.files)}
         />
       </div>
 
-      {results && (
+      {items && (
         <ul className="flex flex-col gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs">
-          {results.map((r, i) => (
-            <li key={i} className={r.ok ? "text-white/50" : "text-white/80"}>
-              {r.ok ? "✓" : "✗"} {r.filename}
-              {r.error ? ` — ${r.error}` : ""}
+          {items.map((item, i) => (
+            <li key={i} className={item.status === "error" ? "text-white/80" : "text-white/50"}>
+              {item.status === "done" ? "✓" : item.status === "error" ? "✗" : "…"} {item.filename}
+              {item.status === "uploading" && ` — uploading ${item.progress}%`}
+              {item.status === "processing" && " — processing…"}
+              {item.error ? ` — ${item.error}` : ""}
             </li>
           ))}
         </ul>
