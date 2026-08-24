@@ -4,13 +4,18 @@ import path from "path";
 import { addTrack, getPlayer } from "@/lib/player/db";
 import { deleteStaging, fetchStaging } from "@/lib/player/bunny";
 import { ensureTmpDir, TMP_DIR, uploadTrackAudio } from "@/lib/player/storage";
-import { SUPPORTED_AUDIO_EXTENSIONS } from "@/lib/player/audioFormats";
+import { SUPPORTED_UPLOAD_EXTENSIONS } from "@/lib/player/audioFormats";
 import { transcodeToMp3 } from "@/lib/player/transcode";
 import type { Track } from "@/lib/player/types";
 import { getSessionUser, unauthorizedResponse } from "@/lib/firebase/session";
 
 // fs + ffmpeg require the Node.js runtime, not the Edge runtime.
 export const runtime = "nodejs";
+// Default function duration is too tight for transcoding a long video's
+// audio track (or a long lossless audio source) end to end in one
+// invocation — 60s is a safe ceiling across plan tiers. Very long sources
+// can still exceed this; there's no attempt to support arbitrary length.
+export const maxDuration = 60;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -36,7 +41,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (typeof uploadId !== "string" || !UUID_RE.test(uploadId)) {
     return NextResponse.json({ ok: false, error: "Invalid uploadId" }, { status: 400 });
   }
-  if (!SUPPORTED_AUDIO_EXTENSIONS.includes(ext)) {
+  if (!SUPPORTED_UPLOAD_EXTENSIONS.includes(ext)) {
     return NextResponse.json({ ok: false, error: `Unsupported format: ${ext || "unknown"}` }, { status: 400 });
   }
 

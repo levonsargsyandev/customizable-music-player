@@ -66,7 +66,39 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   },
 
   syncPlayerData: (player) => {
-    set({ activePlayer: player });
+    const state = get();
+    if (state.activePlayer?.id !== player.id) {
+      set({ activePlayer: player });
+      return;
+    }
+
+    // Reconcile by track id, not index — a delete/reorder elsewhere shifts
+    // indices without changing which track is actually loaded in <audio>.
+    const currentTrack = state.activePlayer.tracks[state.activeTrackIndex];
+    const newIndex = currentTrack ? player.tracks.findIndex((t) => t.id === currentTrack.id) : -1;
+
+    if (newIndex !== -1) {
+      // Still there (maybe at a new index) — swap in the fresh data without
+      // touching the <audio> element, so playback isn't interrupted.
+      set({ activePlayer: player, activeTrackIndex: newIndex });
+      return;
+    }
+
+    // The loaded track itself is gone (deleted, or there never was one) —
+    // its URL no longer resolves, so the <audio> element must stop pointing
+    // at it instead of silently continuing to play (or later erroring on) a
+    // file the tracklist no longer even lists.
+    const audio = engineRefs.audio;
+    if (player.tracks.length === 0) {
+      audio?.pause();
+      audio?.removeAttribute("src");
+      set({ activePlayer: player, activeTrackIndex: 0, isPlaying: false, currentTime: 0, duration: 0 });
+      return;
+    }
+    const fallbackIndex = Math.min(state.activeTrackIndex, player.tracks.length - 1);
+    const wasPlaying = state.isPlaying;
+    set({ activePlayer: player, activeTrackIndex: fallbackIndex, currentTime: 0, isPlaying: wasPlaying });
+    applyTrack(player, fallbackIndex, wasPlaying);
   },
 
   selectTrack: (index, autoplay = true) => {
@@ -84,15 +116,22 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   playTrack: (player, index) => {
     const { activePlayer, activeTrackIndex } = get();
     const isSamePlayer = activePlayer?.id === player.id;
+    // Identity is by track id, not just index+player — a delete followed by
+    // a new upload/recording can leave a *different* track sitting at the
+    // same index, and merely toggling play/pause would keep playing
+    // whatever stale (possibly now-deleted) file was already loaded there.
+    const currentTrack = isSamePlayer ? activePlayer.tracks[activeTrackIndex] : undefined;
+    const requestedTrack = player.tracks[index];
+    const isSameTrack = isSamePlayer && index === activeTrackIndex && currentTrack?.id === requestedTrack?.id;
 
-    if (isSamePlayer && index === activeTrackIndex) {
+    if (isSameTrack) {
+      set({ activePlayer: player });
       get().toggle();
       return;
     }
-    if (isSamePlayer) {
-      get().selectTrack(index, true);
-      return;
-    }
+    // Always (re)load from the freshly-passed `player`/index — never
+    // delegate to selectTrack() here, which would read the store's own
+    // (possibly stale) activePlayer instead of what was just clicked.
     const hasTrack = index >= 0 && index < player.tracks.length;
     set({ activePlayer: player, activeTrackIndex: index, currentTime: 0, isPlaying: hasTrack });
     applyTrack(player, index, true);

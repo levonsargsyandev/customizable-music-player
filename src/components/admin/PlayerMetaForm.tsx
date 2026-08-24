@@ -10,13 +10,14 @@ import { displayCover } from "@/lib/player/fallbacks";
 import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import EmbedCodeButton from "./EmbedCodeButton";
 
-export default function PlayerMetaForm({ player }: { player: Player }) {
+export default function PlayerMetaForm({ player, locked }: { player: Player; locked?: boolean }) {
   const router = useRouter();
   const { confirm, dialog } = useConfirmDialog();
   const coverInputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(player.title ?? "");
   const [subtitle, setSubtitle] = useState(player.subtitle ?? "");
   const [busy, setBusy] = useState(false);
+  const disabled = locked || busy;
 
   const savePatch = async (patch: Record<string, unknown>) => {
     setBusy(true);
@@ -45,6 +46,7 @@ export default function PlayerMetaForm({ player }: { player: Player }) {
   };
 
   const handleDeletePlayer = async () => {
+    if (disabled) return;
     const ok = await confirm({
       title: "Delete this player?",
       description: "All its tracks and cover art will be removed. This cannot be undone.",
@@ -62,11 +64,12 @@ export default function PlayerMetaForm({ player }: { player: Player }) {
         <ArrowLeft className="h-4 w-4" /> All players
       </Link>
 
-      <div className={`flex flex-wrap items-start gap-4 ${busy ? "opacity-60" : ""}`}>
+      <div className={`flex flex-wrap items-start gap-4 ${disabled ? "opacity-60" : ""}`}>
         <button
           type="button"
-          onClick={() => coverInputRef.current?.click()}
-          className="group relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-white/5"
+          onClick={() => !disabled && coverInputRef.current?.click()}
+          disabled={disabled}
+          className="group relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-white/5 disabled:cursor-not-allowed"
           title="Change cover"
         >
           <Image src={displayCover(player)} alt="" fill sizes="96px" className="object-cover" />
@@ -91,14 +94,16 @@ export default function PlayerMetaForm({ player }: { player: Player }) {
             onChange={(e) => setTitle(e.target.value)}
             onBlur={() => savePatch({ title: title || null })}
             placeholder={player.kind === "album" ? "Album title" : "Playlist title"}
-            className="rounded-lg border border-transparent bg-transparent px-2 py-1 text-lg font-semibold text-white placeholder:text-white/30 hover:border-white/10 focus:border-white/30 focus:bg-white/5 focus:outline-none"
+            disabled={disabled}
+            className="rounded-lg border border-transparent bg-transparent px-2 py-1 text-lg font-semibold text-white placeholder:text-white/30 hover:border-white/10 focus:border-white/30 focus:bg-white/5 focus:outline-none disabled:cursor-not-allowed"
           />
           <input
             value={subtitle}
             onChange={(e) => setSubtitle(e.target.value)}
             onBlur={() => savePatch({ subtitle: subtitle || null })}
             placeholder={player.kind === "album" ? "Artist name" : "Description"}
-            className="rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm text-white/60 placeholder:text-white/30 hover:border-white/10 focus:border-white/30 focus:bg-white/5 focus:outline-none"
+            disabled={disabled}
+            className="rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm text-white/60 placeholder:text-white/30 hover:border-white/10 focus:border-white/30 focus:bg-white/5 focus:outline-none disabled:cursor-not-allowed"
           />
         </div>
 
@@ -107,7 +112,8 @@ export default function PlayerMetaForm({ player }: { player: Player }) {
           <button
             type="button"
             onClick={handleDeletePlayer}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-white/30 hover:bg-white/10 hover:text-white"
+            disabled={disabled}
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/30 hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
             aria-label="Delete player"
           >
             <Trash2 className="h-3.5 w-3.5" />
