@@ -76,10 +76,7 @@
     iframe.src = ORIGIN + "/embed/" + encodeURIComponent(playerId);
     iframe.setAttribute("allow", "autoplay");
     iframe.setAttribute("loading", "lazy");
-    // top/left stay 0 for this iframe's whole life - positionInline moves
-    // it via `transform` instead (see there for why).
-    iframe.style.cssText =
-      "position:fixed;top:0;left:0;border:0;overflow:hidden;background:#000;z-index:2147483000;will-change:transform;";
+    iframe.style.cssText = "position:fixed;border:0;overflow:hidden;background:#000;z-index:2147483000;";
     document.body.appendChild(iframe);
 
     placeholder.style.display = "block";
@@ -112,16 +109,8 @@
     if (!force && last && last.top === rect.top && last.left === rect.left && last.width === rect.width) return;
     entry.lastRect = { top: rect.top, left: rect.left, width: rect.width };
     entry.iframe.style.visibility = "visible";
-    // `transform` instead of top/left: both move a `position:fixed` element
-    // the same way, but top/left force the browser to redo layout for this
-    // element on every single write (every scroll frame, for every visible
-    // embed), where transform goes straight to the compositor. That's on
-    // top of this position update already being a frame (or more) behind
-    // the actual, natively-scrolled placeholder underneath it - real
-    // scroll is compositor-driven and needs no JS at all to keep up, this
-    // does - so keeping this write as cheap as possible is what actually
-    // narrows that gap rather than closing it outright.
-    entry.iframe.style.transform = "translate3d(" + rect.left + "px," + rect.top + "px,0)";
+    entry.iframe.style.top = rect.top + "px";
+    entry.iframe.style.left = rect.left + "px";
     entry.iframe.style.width = rect.width + "px";
     entry.iframe.style.borderRadius = "16px";
     entry.iframe.style.display = rect.width > 0 && isVisible(entry.placeholder) ? "block" : "none";
@@ -136,7 +125,8 @@
     // invisible and out of the way; it keeps running and keeps posting
     // state, which the dock (already visible) is showing.
     entry.iframe.style.visibility = "hidden";
-    entry.iframe.style.transform = "translate3d(0,0,0)";
+    entry.iframe.style.top = "0px";
+    entry.iframe.style.left = "0px";
     entry.iframe.style.width = "1px";
     entry.iframe.style.height = "1px";
   }
@@ -185,35 +175,6 @@
       if (pair[1].iframe.contentWindow === win) return pair[1];
     }
     return null;
-  }
-
-  // A gesture over the embed that its own content (EmbedRoot.tsx) decided
-  // isn't for anything inside the iframe - not dragging a slider, not
-  // scrolling an internal list that still has room - gets forwarded here
-  // as a plain delta instead. This is the same "walk up from the
-  // placeholder for the nearest scrollable box" a normal nested child
-  // would resolve on its own via ordinary scroll chaining; the fixed,
-  // body-level iframe sitting on top of that placeholder can't rely on
-  // that happening for it, since structurally it isn't a descendant of
-  // whatever container the placeholder actually scrolls inside (a host
-  // page's own independently-scrolling panel, say) - only visually
-  // stacked on top of it.
-  function scrollHostBy(placeholder, deltaY, deltaX) {
-    var node = placeholder.parentElement;
-    while (node && node !== document.body) {
-      var style = getComputedStyle(node);
-      var canScrollY = (style.overflowY === "auto" || style.overflowY === "scroll") && node.scrollHeight > node.clientHeight + 1;
-      var canScrollX = (style.overflowX === "auto" || style.overflowX === "scroll") && node.scrollWidth > node.clientWidth + 1;
-      if (canScrollY || canScrollX) {
-        if (canScrollY && deltaY) node.scrollTop += deltaY;
-        if (canScrollX && deltaX) node.scrollLeft += deltaX;
-        return;
-      }
-      node = node.parentElement;
-    }
-    // No nested scrollable ancestor - e.g. a placeholder embedded directly
-    // in a normal page, which just scrolls as a whole with `window`.
-    window.scrollBy(deltaX || 0, deltaY || 0);
   }
 
   // ---------- the dock (a real piece of UI this script owns, not an iframe) ----------
@@ -457,11 +418,6 @@
         if (other === entry) return;
         other.iframe.contentWindow.postMessage({ source: HOST_MESSAGE_SOURCE, type: "pause", playerId: other.playerId }, ORIGIN);
       });
-      return;
-    }
-
-    if (data.type === "scroll") {
-      scrollHostBy(entry.placeholder, data.deltaY, data.deltaX);
       return;
     }
   });
