@@ -1,9 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ImagePlus, Loader2, Trash2, UploadCloud } from "lucide-react";
+import { GripVertical, ImagePlus, Loader2, Trash2, UploadCloud } from "lucide-react";
 import type { Player, Track } from "@/lib/player/types";
 import { trackCover, trackTitle } from "@/lib/player/fallbacks";
 import { formatTime } from "@/lib/player/format";
@@ -57,6 +57,51 @@ export default function TrackManager({
   // growth is a handful of short strings per recording made in a single
   // session, not worth the complexity of reconciling it against props.
   const reservedTitlesRef = useRef<Set<string>>(new Set());
+
+  // Local copy so a drag-and-drop reorder can update the list instantly
+  // instead of waiting on the reorder request + router.refresh() round
+  // trip. Re-synced whenever the server's own track order changes (a
+  // fresh upload/delete/recording, or this same reorder's own refresh).
+  const [orderedTracks, setOrderedTracks] = useState(player.tracks);
+  useEffect(() => setOrderedTracks(player.tracks), [player.tracks]);
+  const [draggedTrackId, setDraggedTrackId] = useState<string | null>(null);
+
+  // Fires continuously as the dragged row passes over another one — moves
+  // it to that slot right away (the rest of the list shifts to make room),
+  // instead of only computing the new order once on drop. This is what
+  // makes it read as a live swap rather than a ghost floating over a
+  // static list.
+  const handleRowDragOver = (overIndex: number) => {
+    if (!draggedTrackId) return;
+    setOrderedTracks((current) => {
+      const fromIndex = current.findIndex((t) => t.id === draggedTrackId);
+      if (fromIndex === -1 || fromIndex === overIndex) return current;
+      const next = [...current];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(overIndex, 0, moved);
+      return next;
+    });
+  };
+
+  // Always fires when the drag gesture ends, whether or not it was
+  // released over a valid drop target — by then `orderedTracks` already
+  // reflects wherever it was last dragged over, so this just persists it.
+  const persistTrackOrder = async () => {
+    setDraggedTrackId(null);
+    const ids = orderedTracks.map((t) => t.id);
+    if (ids.join() === player.tracks.map((t) => t.id).join()) return; // nothing actually moved
+    try {
+      await fetch(`/api/players/${player.id}/tracks/reorder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order: ids }),
+      });
+    } finally {
+      // Reconciles with the server's authoritative order either way — if
+      // the request failed, this corrects the optimistic update above.
+      router.refresh();
+    }
+  };
 
   const uploadFiles = async (files: FileList | File[]) => {
     if (uploading) return;
@@ -166,16 +211,20 @@ export default function TrackManager({
       )}
 
       <ul className="flex flex-col gap-1.5">
-        {player.tracks.map((track) => (
+        {orderedTracks.map((track, index) => (
           <TrackRow
             key={track.id}
             player={player}
             track={track}
             locked={recordingActive}
             onChanged={() => router.refresh()}
+            isDragging={draggedTrackId === track.id}
+            onDragStart={() => setDraggedTrackId(track.id)}
+            onDragOver={() => handleRowDragOver(index)}
+            onDragEnd={persistTrackOrder}
           />
         ))}
-        {player.tracks.length === 0 && <p className="py-4 text-center text-sm text-white/30">No tracks uploaded yet.</p>}
+        {orderedTracks.length === 0 && <p className="py-4 text-center text-sm text-white/30">No tracks uploaded yet.</p>}
       </ul>
     </div>
   );
@@ -186,11 +235,19 @@ function TrackRow({
   track,
   locked,
   onChanged,
+  isDragging,
+  onDragStart,
+  onDragOver,
+  onDragEnd,
 }: {
   player: Player;
   track: Track;
   locked?: boolean;
   onChanged: () => void;
+  isDragging: boolean;
+  onDragStart: () => void;
+  onDragOver: () => void;
+  onDragEnd: () => void;
 }) {
   const [title, setTitle] = useState(track.title ?? "");
   const [artist, setArtist] = useState(track.artist ?? "");
@@ -238,8 +295,34 @@ function TrackRow({
   };
 
   return (
-    <li className={`flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-2.5 ${disabled ? "opacity-60" : ""}`}>
+    <li
+      // The whole row is the drag source (not just the handle below) —
+      // native drag-and-drop lets the title/artist <input>s keep normal
+      // click-to-place-cursor/text-selection behavior regardless, since
+      // form controls capture that mousedown before it's read as a drag.
+      // Desktop-only: HTML5 drag events don't fire for touch gestures.
+      draggable={!disabled}
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/plain", track.id); // required for Firefox to allow the drag at all
+        e.dataTransfer.effectAllowed = "move";
+        onDragStart();
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        onDragOver();
+      }}
+      onDrop={(e) => e.preventDefault()}
+      onDragEnd={onDragEnd}
+      className={`flex items-center gap-3 rounded-xl border p-2.5 transition-colors ${disabled ? "opacity-60" : ""} ${
+        isDragging ? "border-white/30 bg-white/[0.06]" : "border-white/10 bg-white/[0.02]"
+      }`}
+    >
       {dialog}
+      <GripVertical
+        className={`h-4 w-4 shrink-0 text-white/20 ${disabled ? "cursor-not-allowed" : "cursor-grab active:cursor-grabbing"}`}
+        aria-hidden
+      />
       <button
         type="button"
         onClick={() => !disabled && player.kind === "mix" && coverInputRef.current?.click()}
