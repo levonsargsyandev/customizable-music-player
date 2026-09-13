@@ -26,22 +26,33 @@ function toAbsoluteUrl(url: string) {
  *  - Reports this element's rendered height on every change, so the iframe
  *    box can track PlayerView's actual layout — which changes shape by
  *    container width, not something a fixed height attribute can predict.
- *  - Reports pin/unpin transitions. The loader's own persistent dock bar
- *    (not another iframe — see loader.js) is what actually shows/controls
- *    a pinned player; this embed's own UI never changes when pinned, it
- *    always just renders normally, on its own page, for as long as its
- *    placeholder exists.
- *  - While pinned, periodically reports playback state (title, cover,
- *    time, volume, ...) so the loader's dock has something to display, and
- *    listens for `command` messages the dock's buttons send back (play,
- *    seek, volume, ...) so it actually controls this same audio session.
+ *  - Reports a `pin` the moment the user hits this embed's own pin button,
+ *    with a full snapshot of what's currently playing - loader.js hands
+ *    that off to a dedicated, separate iframe it creates specifically to
+ *    survive client-side navigation (see loader.js for why it can't just
+ *    reuse this one), which is what the dock actually displays/controls
+ *    from then on. This embed's own UI doesn't change when pinned; it just
+ *    goes back to normal (see the `forceUnpin`/`pause` handling below).
+ *  - Periodically reports ongoing playback state (title, cover, time,
+ *    volume, ...) any time something is loaded here - not gated on this
+ *    specific instance being the pinned one, since the dedicated pinned
+ *    iframe above has no pin button of its own to have ever locally set
+ *    that flag. loader.js only actually displays the reports that come
+ *    from whichever iframe it's currently treating as pinned; every other
+ *    report is harmless, unread bookkeeping.
+ *  - Listens for `command` messages (play, seek, volume, ...) the dock's
+ *    buttons send back, and a one-time `resume` message the dedicated
+ *    pinned iframe gets right after loading, telling it what to actually
+ *    start playing (see loader.js's "size" handling for why that's the
+ *    right moment to send it).
  *  - Reports isPlaying so the loader can pause every *other* embedded
  *    player on the page — each embed is its own isolated iframe with its
  *    own audio element, so "only one plays at a time" across several
  *    embeds needs the host's help; within a single iframe playTrack()
  *    already handles that for free.
- *  - Applies `pause` (another embed started playing) and `forceUnpin`
- *    (a different player was pinned instead of this one) commands from
+ *  - Applies `pause` (another embed - or the dedicated pinned iframe -
+ *    started playing) and `forceUnpin` (this embed asked to pin, and
+ *    loader.js has taken over via a separate iframe instead) commands from
  *    the host.
  *
  * Everything here no-ops outside an iframe (window.parent === window), e.g.
@@ -86,7 +97,30 @@ export default function EmbedRoot({ player, logoUrl }: { player: Player; logoUrl
     const signature = isThisPlayerPinned ? "pin" : "unpin";
     if (lastPinSignatureRef.current === signature) return;
     lastPinSignatureRef.current = signature;
-    window.parent.postMessage({ source: MESSAGE_SOURCE, type: signature, playerId: player.id }, "*");
+
+    if (signature === "unpin") {
+      window.parent.postMessage({ source: MESSAGE_SOURCE, type: "unpin", playerId: player.id }, "*");
+      return;
+    }
+
+    // Read fresh rather than trusting the hook values above: this fires on
+    // the same render that flipped `pinned` on, and the snapshot needs to
+    // be exactly what's playing right now, not stale-by-a-render.
+    const s = usePlayerStore.getState();
+    window.parent.postMessage(
+      {
+        source: MESSAGE_SOURCE,
+        type: "pin",
+        playerId: player.id,
+        state: {
+          trackIndex: s.activeTrackIndex,
+          currentTime: s.currentTime,
+          volume: s.volume,
+          isPlaying: s.isPlaying,
+        },
+      },
+      "*",
+    );
   }, [pinned, activePlayer, player.id]);
 
   useEffect(() => {
@@ -98,15 +132,19 @@ export default function EmbedRoot({ player, logoUrl }: { player: Player; logoUrl
     }
   }, [isPlaying, player.id]);
 
-  // While pinned, keep the host's dock fed with what to display — it holds
-  // no playback state of its own, it just mirrors whatever this reports.
+  // Keeps the host informed of ongoing playback state any time this
+  // player is the one loaded here - not gated on this specific iframe
+  // being the pinned one (see the doc comment above for why: the
+  // dedicated pinned iframe loader.js creates has no pin button of its
+  // own, so it never locally sets `pinned` true, yet it's exactly the
+  // report the dock needs on an ongoing basis). loader.js is the one
+  // deciding whether anyone's actually listening to a given report.
   useEffect(() => {
     if (window.parent === window) return;
     const interval = setInterval(() => {
       const s = usePlayerStore.getState();
-      const isThisPlayerPinned = Boolean(s.pinned) && s.activePlayer?.id === player.id;
-      if (!isThisPlayerPinned) return;
       const activePlayerData = s.activePlayer;
+      if (!activePlayerData || activePlayerData.id !== player.id) return;
       const track = activePlayerData?.tracks[s.activeTrackIndex];
       const title = track ? trackTitle(track) : displayTitle(player);
       const subtitle = track && activePlayerData ? trackArtist(track, activePlayerData) : "";
@@ -145,6 +183,23 @@ export default function EmbedRoot({ player, logoUrl }: { player: Player; logoUrl
       }
       if (data.type === "forceUnpin") {
         store.setPinned(false);
+      }
+      if (data.type === "resume") {
+        // Sent once, right after loader.js creates this iframe specifically
+        // to take over a pin - see loader.js's "size" handling for why this
+        // is the first moment it can be sent. playTrack is the one action
+        // allowed to make a player active from a cold start (see its own
+        // comment in store.ts); seek/setVolume then line it up with exactly
+        // where the embed that requested pinning left off, and a pause
+        // right after handles the (rarer) case where that embed was paused
+        // when it was pinned - playTrack always starts playing, there's no
+        // "load without playing" action to use instead.
+        if (typeof data.trackIndex === "number") {
+          store.playTrack(player, data.trackIndex);
+          if (typeof data.currentTime === "number") store.seek(data.currentTime);
+          if (typeof data.volume === "number") store.setVolume(data.volume);
+          if (!data.isPlaying) store.pause();
+        }
       }
       if (data.type === "command") {
         if (data.command === "toggle") store.toggle();

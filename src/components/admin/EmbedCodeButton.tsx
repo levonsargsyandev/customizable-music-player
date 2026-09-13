@@ -9,14 +9,15 @@ export default function EmbedCodeButton({ player }: { player: Player }) {
 
   const handleCopy = async () => {
     const origin = window.location.origin;
-    // loader.js does the actual work (creating the iframe, sizing it,
-    // moving it to a fixed dock on pin) — see /public/loader.js. It's safe
-    // to paste this same snippet on as many pages/posts as you like: the
-    // loader no-ops after the first run, but pinning still survives
-    // navigating to a page that never included it, since the loader's
-    // state lives on `window` for the browser tab's lifetime, not tied to
-    // wherever this <script> tag happened to be written.
-    const snippet = `<div data-indyplayer-id="${player.id}"></div>
+    // A completely normal iframe - it behaves like any other embedded
+    // iframe (a YouTube video, say) because it is one, with no script
+    // required to make it show up or scroll correctly. loader.js is only
+    // for pinning: it doesn't create or size this iframe, it just listens
+    // for messages this same embed sends once it's loaded, so it's safe to
+    // paste this same snippet on as many pages/posts as you like (the
+    // script no-ops after the first run), and a page that will never use
+    // pinning can drop the <script> line entirely.
+    const snippet = `<iframe src="${origin}/embed/${player.id}" width="100%" height="520" style="max-width:768px;border:0;border-radius:16px" allow="autoplay" loading="lazy"></iframe>
 <script src="${origin}/loader.js"></script>`;
     await navigator.clipboard.writeText(snippet);
     setCopied(true);

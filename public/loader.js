@@ -1,180 +1,111 @@
 /*
- * IndyPlayer embed loader.
+ * IndyPlayer pin/dock coordinator.
  *
- * Paste this alongside every <div data-indyplayer-id="..."> placeholder
- * (exactly what "Embed code" copies) — it's safe to include on as many
- * pages/posts as you like. It self-guards against running twice, and once
- * it's executed, its state (the position-tracking loop, the message
- * listener, which player is pinned) lives on `window` for the rest of the
- * browser tab's life — removing the original <script> tag's DOM node later
- * (e.g. because your app's router swapped that page out) does not undo any
- * of this. That's what lets a pinned player survive client-side navigation
- * to other pages of the same app: nothing here depends on where the
- * <script> tag happened to be written.
+ * The embed code IndyPlayerV2 hands out (see EmbedCodeButton.tsx) is a
+ * completely normal iframe - paste it anywhere and it behaves exactly like
+ * an embedded YouTube video: scrolls, clips, and lays out via ordinary CSS,
+ * no JS involved. This script is the optional second half of that snippet.
+ * It doesn't create, size, or manage that iframe at all - it just listens
+ * for messages any IndyPlayer iframe on the page sends, discovering them
+ * lazily (the first message from a given iframe's window is what registers
+ * it - there's no DOM scan), and provides the one thing a normal iframe
+ * embed can't do on its own: pinning a player to a small persistent control
+ * bar that survives navigating to other pages of the same app, or
+ * scrolling past wherever the iframe itself lives. A page that never
+ * expects to use pinning doesn't need this script at all.
  *
- * How it actually works:
- *  - Every managed iframe is appended directly to <body> ONCE and never
- *    moved again. Moving a live cross-origin iframe to a new DOM parent is
- *    NOT safe — browsers can (and reliably do, under Chromium's
+ * How pinning works:
+ *  - The iframe you were just looking at is never moved or reused for
+ *    this. Moving a live cross-origin iframe to a new DOM parent is NOT
+ *    safe - browsers can (and reliably do, under Chromium's
  *    site-isolation) throw away and reload its document when its position
- *    in the frame tree changes, which would kill playback. Instead, each
- *    iframe is `position: fixed` and gets repositioned every frame to sit
- *    exactly on top of its placeholder — visually inline, structurally
- *    body-level. Each embed always renders its full player, untouched,
- *    for as long as its placeholder exists — pinning never hides it.
- *  - The persistent mini-player ("the dock") is NOT another iframe. It's a
- *    small bar this script builds directly out of plain DOM/CSS, appears
- *    immediately the moment something is pinned, and stays visible for as
- *    long as anything is pinned — same page or ten pages later. It never
- *    holds its own audio; it just displays state reported by whichever
- *    iframe is actually pinned, and relays its own button clicks back to
- *    that iframe as commands. That split is what lets the original embed
- *    stay fully visible and interactive on its own page while a separate,
- *    always-on control surface also exists at the same time — one iframe
- *    can't visually be in two places at once, so this uses two different
- *    surfaces instead, kept in sync over postMessage.
- *  - Once a pinned player's placeholder actually disappears from the page
- *    (e.g. the host app's router navigated elsewhere), that iframe doesn't
- *    get removed — removing it would kill its audio. It's just made
- *    invisible (`visibility: hidden`) and left running in the background;
- *    the dock is already showing and controlling it.
- *  - Only one player can be pinned at a time. Pinning a second player tells
- *    the first to unpin itself (so its own pin button resets) and takes
- *    over the dock.
- *  - Only one embedded player plays at a time. Each embed is its own
- *    isolated iframe with its own audio element, so starting playback in
- *    one tells every other managed iframe to pause.
+ *    in the frame tree changes, which would kill playback. And since it's
+ *    a completely normal, host-embedded iframe, it lives inside whatever
+ *    page put it there - it gets removed (audio and all) the moment that
+ *    page's own content unmounts, e.g. this host app's router navigating
+ *    elsewhere. That's fine for an unpinned embed; it's exactly what
+ *    pinning needs to survive.
+ *  - So pinning creates a SEPARATE, dedicated, invisible iframe rooted at
+ *    `document.body` instead (so nothing but explicitly unpinning ever
+ *    removes it), tells it what to resume (track/position/volume) once
+ *    it's loaded, and tells the original visible iframe to pause. The
+ *    dock - a small bar this script builds directly out of plain DOM/CSS,
+ *    not an iframe - is what actually displays and controls that dedicated
+ *    session from then on; the original iframe just sits there paused,
+ *    embedded normally on its own page, same as before pinning.
+ *  - Only one player can be pinned at a time. Pinning a second player
+ *    replaces the dedicated iframe entirely (stopping the first).
+ *  - Only one embedded player plays at a time, across every normal embed
+ *    AND the pinned session - each is its own isolated iframe with its own
+ *    audio element, so starting playback in one tells every other managed
+ *    iframe to pause.
+ *
+ * Safe to include on as many pages as you like - it self-guards against
+ * running twice, and its state (which player is pinned) lives on `window`
+ * for the browser tab's life, not tied to wherever this <script> tag
+ * happened to be written.
  */
 (function () {
   if (window.__indyplayerLoader) return;
   window.__indyplayerLoader = true;
 
-  var SELECTOR = "[data-indyplayer-id]";
   var MESSAGE_SOURCE = "indyplayer";
   var HOST_MESSAGE_SOURCE = "indyplayer-host";
-  var INLINE_MAX_WIDTH = 768;
-  var DEFAULT_HEIGHT = 520;
+  var EMBED_PATH = "/embed/";
 
   var currentScript = document.currentScript;
   var ORIGIN = currentScript ? new URL(currentScript.src, window.location.href).origin : window.location.origin;
 
-  // placeholder element -> { playerId, iframe, placeholder, height, lastRect, hidden, state }
+  // contentWindow -> { playerId, iframe, state } for every normal,
+  // host-embedded iframe heard from so far. Populated lazily by the message
+  // handler below - never by scanning the DOM, since this script didn't
+  // create any of these iframes, the host page did.
   var entries = new Map();
-  var pinnedEntry = null;
+  // The dedicated, hidden, body-level session backing the dock - null
+  // whenever nothing is pinned. Deliberately never in `entries`: it isn't
+  // discovered via a message from a pre-existing host-embedded iframe, it's
+  // created by startPinned below.
+  var pinned = null;
   var dockPosition = "bottom";
   var dockEl = null;
-  var rafHandle = null;
 
-  // ---------- inline (unpinned-visual) iframe positioning ----------
-
-  function isVisible(el) {
-    return el.getClientRects().length > 0;
-  }
-
-  function createEntry(placeholder, playerId) {
-    var iframe = document.createElement("iframe");
-    iframe.src = ORIGIN + "/embed/" + encodeURIComponent(playerId);
-    iframe.setAttribute("allow", "autoplay");
-    iframe.setAttribute("loading", "lazy");
-    iframe.style.cssText = "position:fixed;border:0;overflow:hidden;background:#000;z-index:2147483000;";
-    document.body.appendChild(iframe);
-
-    placeholder.style.display = "block";
-    placeholder.style.width = "100%";
-    placeholder.style.maxWidth = INLINE_MAX_WIDTH + "px";
-    placeholder.style.height = DEFAULT_HEIGHT + "px";
-
-    var entry = {
-      playerId: playerId,
-      iframe: iframe,
-      placeholder: placeholder,
-      height: DEFAULT_HEIGHT,
-      lastRect: null,
-      hidden: false,
-      state: null,
-    };
-    entries.set(placeholder, entry);
-    positionInline(entry, true);
-    return entry;
-  }
-
-  function applyHeight(entry) {
-    entry.iframe.style.height = entry.height + "px";
-    entry.placeholder.style.height = entry.height + "px";
-  }
-
-  function positionInline(entry, force) {
-    var rect = entry.placeholder.getBoundingClientRect();
-    var last = entry.lastRect;
-    if (!force && last && last.top === rect.top && last.left === rect.left && last.width === rect.width) return;
-    entry.lastRect = { top: rect.top, left: rect.left, width: rect.width };
-    entry.iframe.style.visibility = "visible";
-    entry.iframe.style.top = rect.top + "px";
-    entry.iframe.style.left = rect.left + "px";
-    entry.iframe.style.width = rect.width + "px";
-    entry.iframe.style.borderRadius = "16px";
-    entry.iframe.style.display = rect.width > 0 && isVisible(entry.placeholder) ? "block" : "none";
-    applyHeight(entry);
-  }
-
-  function hideOffscreen(entry) {
-    if (entry.hidden) return;
-    entry.hidden = true;
-    entry.lastRect = null;
-    // Not display:none / removed — that would tear down its audio. Just
-    // invisible and out of the way; it keeps running and keeps posting
-    // state, which the dock (already visible) is showing.
-    entry.iframe.style.visibility = "hidden";
-    entry.iframe.style.top = "0px";
-    entry.iframe.style.left = "0px";
-    entry.iframe.style.width = "1px";
-    entry.iframe.style.height = "1px";
-  }
-
-  function tick() {
-    entries.forEach(function (entry) {
-      if (entry.hidden) return;
-      if (!entry.placeholder.isConnected) return;
-      positionInline(entry, false);
-    });
-    rafHandle = requestAnimationFrame(tick);
-  }
-
-  function scan() {
-    var placeholders = document.querySelectorAll(SELECTOR);
-    for (var i = 0; i < placeholders.length; i++) {
-      var placeholder = placeholders[i];
-      if (entries.has(placeholder)) continue;
-      var playerId = placeholder.getAttribute("data-indyplayer-id");
-      if (!playerId) continue;
-      // Every placeholder is its own independent widget instance, even
-      // when several reference the same player (e.g. the same playlist
-      // shared in more than one feed post) — each gets its own iframe.
-      // Cross-iframe pause coordination keeps them from audibly
-      // overlapping, not deduping here.
-      createEntry(placeholder, playerId);
-    }
-
-    entries.forEach(function (entry, placeholder) {
-      if (placeholder.isConnected) return;
-      if (entry === pinnedEntry) {
-        hideOffscreen(entry);
-        return;
-      }
-      entry.iframe.remove();
-      entries.delete(placeholder);
-    });
-  }
-
-  function scheduleScan() {
-    requestAnimationFrame(scan);
-  }
-
-  function findEntryByWindow(win) {
-    for (var pair of entries.entries()) {
-      if (pair[1].iframe.contentWindow === win) return pair[1];
+  function findIframeElementForWindow(win) {
+    // Deliberately not filtered by a `src^="..."` attribute selector: that
+    // matches the literal HTML string a host wrote, not the resolved URL,
+    // so it would silently miss a relative src, a protocol-relative one
+    // (`//host/embed/id`), or any other equally-valid way of writing the
+    // same URL. Matching every iframe's actual `contentWindow` reference
+    // instead is exact regardless of how the tag was written, and this
+    // only ever runs once per newly-discovered iframe (findEntry above
+    // already short-circuits every iframe this script has already seen).
+    var iframes = document.querySelectorAll("iframe");
+    for (var i = 0; i < iframes.length; i++) {
+      if (iframes[i].contentWindow === win) return iframes[i];
     }
     return null;
+  }
+
+  function findEntry(win) {
+    if (pinned && pinned.iframe.contentWindow === win) return pinned;
+    return entries.get(win) || null;
+  }
+
+  // Called opportunistically (there's no per-frame loop left to do this on
+  // a schedule) whenever a message arrives - entries.size is always small
+  // in practice, and this is what keeps a removed host embed's slot from
+  // sitting around forever holding a dead `contentWindow` reference (which
+  // would throw once posted to, since a detached iframe's contentWindow
+  // becomes null).
+  function pruneDisconnected() {
+    entries.forEach(function (entry, win) {
+      if (!entry.iframe.isConnected) entries.delete(win);
+    });
+  }
+
+  function everyEntry() {
+    var all = Array.from(entries.values());
+    if (pinned) all.push(pinned);
+    return all;
   }
 
   // ---------- the dock (a real piece of UI this script owns, not an iframe) ----------
@@ -283,7 +214,7 @@
       renderDockPositionIcon();
     });
     dockEl.querySelector(".ipl-unpin").addEventListener("click", function () {
-      if (pinnedEntry) unpin(pinnedEntry, false);
+      stopPinned();
     });
 
     dockEl._seekEl = seek;
@@ -327,9 +258,9 @@
   }
 
   function sendCommand(command, value) {
-    if (!pinnedEntry) return;
-    pinnedEntry.iframe.contentWindow.postMessage(
-      { source: HOST_MESSAGE_SOURCE, type: "command", command: command, value: value, playerId: pinnedEntry.playerId },
+    if (!pinned) return;
+    pinned.iframe.contentWindow.postMessage(
+      { source: HOST_MESSAGE_SOURCE, type: "command", command: command, value: value, playerId: pinned.playerId },
       ORIGIN,
     );
   }
@@ -343,43 +274,35 @@
     if (dockEl) dockEl.style.display = "none";
   }
 
-  // ---------- pin / unpin ----------
+  // ---------- pin / unpin: a separate, dedicated iframe ----------
 
-  function pin(entry) {
-    if (pinnedEntry && pinnedEntry !== entry) {
-      unpin(pinnedEntry, true);
+  // `resumeFrom` is the state snapshot the embed that requested pinning sent
+  // along with its "pin" message (see EmbedRoot.tsx) - what the new
+  // dedicated iframe needs to pick up where that one left off.
+  function startPinned(playerId, resumeFrom) {
+    if (pinned) {
+      if (pinned.playerId === playerId) return; // already the pinned player
+      stopPinned();
     }
-    pinnedEntry = entry;
+    var iframe = document.createElement("iframe");
+    iframe.src = ORIGIN + EMBED_PATH + encodeURIComponent(playerId);
+    iframe.setAttribute("allow", "autoplay");
+    // Invisible - it exists purely to hold a live, uninterrupted audio
+    // session at document.body, immune to whatever page content mounts or
+    // unmounts around it as the host app's router navigates. The dock is
+    // the only thing anyone actually sees or clicks.
+    iframe.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;border:0;opacity:0;pointer-events:none;";
+    document.body.appendChild(iframe);
+    pinned = { playerId: playerId, iframe: iframe, state: null, resumeFrom: resumeFrom, resumed: false };
     showDock();
-    if (entry.state) renderDockState(entry.state);
   }
 
-  function unpin(entry, replaced) {
-    if (pinnedEntry !== entry) return;
-    pinnedEntry = null;
-    // A direct close (not a replace-by-another-pin) should stop playback too —
-    // otherwise the audio keeps playing with no visible control left to stop
-    // it until the user navigates back to wherever it's embedded.
-    if (!replaced) {
-      entry.iframe.contentWindow.postMessage(
-        { source: HOST_MESSAGE_SOURCE, type: "pause", playerId: entry.playerId },
-        ORIGIN,
-      );
-    }
-    entry.iframe.contentWindow.postMessage(
-      { source: HOST_MESSAGE_SOURCE, type: "forceUnpin", playerId: entry.playerId },
-      ORIGIN,
-    );
+  function stopPinned() {
+    if (!pinned) return;
+    pinned.iframe.contentWindow.postMessage({ source: HOST_MESSAGE_SOURCE, type: "pause", playerId: pinned.playerId }, ORIGIN);
+    pinned.iframe.remove();
+    pinned = null;
     hideDock();
-
-    if (!entry.placeholder.isConnected) {
-      entry.iframe.remove();
-      entries.delete(entry.placeholder);
-    } else if (entry.hidden) {
-      entry.hidden = false;
-      positionInline(entry, true);
-    }
-    if (!replaced) scheduleScan();
   }
 
   // ---------- message handling ----------
@@ -388,43 +311,96 @@
     if (event.origin !== ORIGIN) return;
     var data = event.data;
     if (!data || data.source !== MESSAGE_SOURCE) return;
-    var entry = findEntryByWindow(event.source);
-    if (!entry) return;
+
+    pruneDisconnected();
+
+    var entry = findEntry(event.source);
+    if (!entry) {
+      // First time hearing from this window. The dedicated pinned iframe
+      // registers itself explicitly in startPinned above, so reaching here
+      // means this is a normal, host-embedded iframe this script has never
+      // seen before - find its actual DOM element (needed to set its
+      // height, and to notice later if it's been removed).
+      var iframeEl = findIframeElementForWindow(event.source);
+      if (!iframeEl || !data.playerId) return;
+      entry = { playerId: data.playerId, iframe: iframeEl, state: null };
+      entries.set(event.source, entry);
+    }
 
     if (data.type === "size") {
-      entry.height = data.height;
-      if (!entry.hidden) positionInline(entry, true);
+      // Never applied to the dedicated pinned iframe - it's deliberately
+      // kept at 0x0/invisible, but EmbedRoot.tsx reports its real rendered
+      // content height regardless of which kind of session it is.
+      if (entry !== pinned) entry.iframe.style.height = data.height + "px";
+
+      // The dedicated pinned iframe's first size report is also the first
+      // sign of life it can give us - PlayerView has rendered, the store
+      // is ready, so this is the moment to tell it what to resume. Can't
+      // do this any earlier (e.g. at iframe creation): it needs its own
+      // page loaded and its store initialized first.
+      if (entry === pinned && !pinned.resumed) {
+        pinned.resumed = true;
+        var r = pinned.resumeFrom;
+        if (r) {
+          pinned.iframe.contentWindow.postMessage(
+            {
+              source: HOST_MESSAGE_SOURCE,
+              type: "resume",
+              playerId: pinned.playerId,
+              trackIndex: r.trackIndex,
+              currentTime: r.currentTime,
+              volume: r.volume,
+              isPlaying: r.isPlaying,
+            },
+            ORIGIN,
+          );
+        }
+      }
       return;
     }
 
     if (data.type === "state") {
       entry.state = data.state;
-      if (entry === pinnedEntry) renderDockState(entry.state);
+      if (entry === pinned) renderDockState(data.state);
       return;
     }
 
     if (data.type === "pin") {
-      pin(entry);
+      // `entry` is always a normal, host-embedded iframe here - the
+      // dedicated pinned iframe never sends this (see EmbedRoot.tsx: it
+      // has no visible pin button of its own for a user to click, so its
+      // own local pinned flag never becomes true). Hand off to a fresh
+      // dedicated session rather than reusing this one: this iframe is a
+      // normal nested child of wherever the host embedded it, so it can't
+      // survive being moved to document.body, and surviving client-side
+      // navigation needs exactly that. `data.state` is a snapshot taken
+      // fresh at the moment the pin button was clicked (see
+      // EmbedRoot.tsx) - not this entry's last periodic report, which
+      // could be stale or (if pinned within the first 400ms of playing)
+      // not exist yet at all.
+      startPinned(entry.playerId, data.state);
+      entry.iframe.contentWindow.postMessage({ source: HOST_MESSAGE_SOURCE, type: "pause", playerId: entry.playerId }, ORIGIN);
+      entry.iframe.contentWindow.postMessage({ source: HOST_MESSAGE_SOURCE, type: "forceUnpin", playerId: entry.playerId }, ORIGIN);
       return;
     }
 
-    if (data.type === "unpin") {
-      if (pinnedEntry === entry) unpin(entry, false);
-      return;
-    }
+    // No "unpin" handling here on purpose. EmbedRoot.tsx's shared
+    // pin-reporting effect still sends it (whenever its local pinned flag
+    // isn't true, which - critically - includes right when the dedicated
+    // pinned iframe above first mounts, since nothing in it ever has a
+    // reason to set that flag true), but it's dead: the dock's own unpin
+    // button calls stopPinned() directly. Actually acting on this message
+    // would mean racing that mount-time report - which arrives right
+    // around the same "size" report this file uses to trigger the resume
+    // handoff - against actually wanting the new session to stay up.
 
     if (data.type === "playing") {
-      entries.forEach(function (other) {
+      everyEntry().forEach(function (other) {
         if (other === entry) return;
+        if (!other.iframe.contentWindow) return; // pruneDisconnected runs per-message, not continuously
         other.iframe.contentWindow.postMessage({ source: HOST_MESSAGE_SOURCE, type: "pause", playerId: other.playerId }, ORIGIN);
       });
       return;
     }
   });
-
-  new MutationObserver(scheduleScan).observe(document.documentElement, { childList: true, subtree: true });
-  rafHandle = requestAnimationFrame(tick);
-
-  if (document.body) scan();
-  else document.addEventListener("DOMContentLoaded", scan);
 })();
