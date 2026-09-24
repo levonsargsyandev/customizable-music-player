@@ -1,9 +1,11 @@
 "use client";
 
-import { Download, Pause, PictureInPicture2, Play, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from "lucide-react";
+import { useState } from "react";
+import { Download, Loader2, Pause, PictureInPicture2, Play, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from "lucide-react";
 import { usePlayerStore } from "@/lib/player/store";
 import { formatTime } from "@/lib/player/format";
-import { trackDownloadUrl } from "@/lib/player/fallbacks";
+import { trackDownloadFilename } from "@/lib/player/fallbacks";
+import { downloadFile } from "@/lib/player/download";
 import type { Player } from "@/lib/player/types";
 import EqControls from "./EqControls";
 
@@ -36,6 +38,17 @@ export default function TransportControls({ player, showPin = true }: { player: 
   const progress = duration > 0 ? (time / duration) * 100 : 0;
   const canStep = isActive && player.tracks.length > 1;
   const displayTrack = player.tracks[displayIndex];
+  const [downloading, setDownloading] = useState(false);
+
+  const handleDownload = async () => {
+    if (!displayTrack || downloading) return;
+    setDownloading(true);
+    try {
+      await downloadFile(displayTrack.audio.url, trackDownloadFilename(displayTrack));
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -107,15 +120,16 @@ export default function TransportControls({ player, showPin = true }: { player: 
 
         <div className="ml-auto flex items-center gap-1.5">
           {player.downloadEnabled && displayTrack && (
-            <a
-              href={trackDownloadUrl(displayTrack)}
-              download
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/70 transition-colors hover:bg-white/10"
+            <button
+              type="button"
+              onClick={handleDownload}
+              disabled={downloading}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/70 transition-colors hover:bg-white/10 disabled:opacity-50"
               aria-label="Download track"
               title="Download"
             >
-              <Download className="h-4 w-4" />
-            </a>
+              {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            </button>
           )}
           <EqControls />
           {showPin && isActive && (

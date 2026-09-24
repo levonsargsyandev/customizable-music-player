@@ -1,17 +1,32 @@
 "use client";
 
 import Image from "next/image";
-import { Download, Pause, Play } from "lucide-react";
+import { useState } from "react";
+import { Download, Loader2, Pause, Play } from "lucide-react";
 import { usePlayerStore } from "@/lib/player/store";
 import { formatTime } from "@/lib/player/format";
-import { trackArtist, trackCover, trackDownloadUrl, trackTitle } from "@/lib/player/fallbacks";
-import type { Player } from "@/lib/player/types";
+import { trackArtist, trackCover, trackDownloadFilename, trackTitle } from "@/lib/player/fallbacks";
+import { downloadFile } from "@/lib/player/download";
+import type { Player, Track } from "@/lib/player/types";
 
 export default function TrackList({ player }: { player: Player }) {
   const activePlayer = usePlayerStore((s) => s.activePlayer);
   const activeTrackIndex = usePlayerStore((s) => s.activeTrackIndex);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const playTrack = usePlayerStore((s) => s.playTrack);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const handleDownload = async (e: React.MouseEvent, track: Track) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (downloadingId) return;
+    setDownloadingId(track.id);
+    try {
+      await downloadFile(track.audio.url, trackDownloadFilename(track));
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   const isActivePlayer = activePlayer?.id === player.id;
 
@@ -56,15 +71,20 @@ export default function TrackList({ player }: { player: Player }) {
             </button>
             <span className="shrink-0 text-[11px] tabular-nums text-white/30">{formatTime(track.durationSec ?? 0)}</span>
             {player.downloadEnabled && (
-              <a
-                href={trackDownloadUrl(track)}
-                download
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/40 transition-colors hover:bg-white/10 hover:text-white"
+              <button
+                type="button"
+                onClick={(e) => handleDownload(e, track)}
+                disabled={downloadingId === track.id}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/40 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
                 aria-label={`Download ${trackTitle(track)}`}
                 title="Download"
               >
-                <Download className="h-3.5 w-3.5" />
-              </a>
+                {downloadingId === track.id ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+              </button>
             )}
           </li>
         );

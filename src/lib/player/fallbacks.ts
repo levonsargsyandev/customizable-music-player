@@ -27,13 +27,10 @@ export function trackArtist(track: Track, player: Player): string {
   return player.kind === "album" ? displaySubtitle(player) : "Unknown Artist";
 }
 
-// Bunny's CDN (unlike most) honors a `?download=<name>` query param by
-// adding a Content-Disposition: attachment response header — the plain
-// HTML `download` attribute alone doesn't force a download for a
-// cross-origin URL like this one, which the Bunny pull zone always is.
-export function trackDownloadUrl(track: Track): string {
-  const filename = `${trackTitle(track)}.mp3`.replace(/[\\/]/g, "-");
-  return `${track.audio.url}?download=${encodeURIComponent(filename)}`;
+// Filename to save a downloaded track as — see downloadFile in
+// lib/player/download.ts, which fetches track.audio.url directly.
+export function trackDownloadFilename(track: Track): string {
+  return `${trackTitle(track)}.mp3`.replace(/[\\/]/g, "-");
 }
 
 export function trackCover(track: Track, player: Player): string {
