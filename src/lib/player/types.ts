@@ -33,6 +33,9 @@ export interface Player {
   cover: ImageRef | null;
   tracks: Track[];
   order: number;
+  // Per-player, off by default — shows a download button next to every
+  // track (both in the admin preview and any embed) when true.
+  downloadEnabled: boolean;
   createdAt: string;
   updatedAt: string;
 }

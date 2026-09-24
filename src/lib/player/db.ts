@@ -30,6 +30,7 @@ function docToPlayer(doc: DocumentSnapshot): Player {
     cover: data.cover ?? null,
     tracks: data.tracks ?? [],
     order: data.order ?? 0,
+    downloadEnabled: data.downloadEnabled ?? false,
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
   };
@@ -76,6 +77,7 @@ export async function createPlayer(
     cover: null,
     tracks: [],
     order: existingCount,
+    downloadEnabled: false,
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -104,7 +106,7 @@ async function mutateOwnedPlayer<T>(
 export function updatePlayer(
   id: string,
   uid: string,
-  patch: Partial<Pick<Player, "title" | "subtitle" | "cover" | "kind">>,
+  patch: Partial<Pick<Player, "title" | "subtitle" | "cover" | "kind" | "downloadEnabled">>,
 ): Promise<Player> {
   return mutateOwnedPlayer(id, uid, "Player not found", (player) => {
     const updatedAt = now();

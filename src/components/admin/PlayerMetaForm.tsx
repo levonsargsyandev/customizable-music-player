@@ -120,6 +120,32 @@ export default function PlayerMetaForm({ player, locked }: { player: Player; loc
           </button>
         </div>
       </div>
+
+      <div
+        className={`flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5 ${disabled ? "opacity-60" : ""}`}
+      >
+        <div>
+          <p className="text-sm text-white">Allow downloads</p>
+          <p className="text-xs text-white/40">Adds a download button next to every track, including in embeds.</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={player.downloadEnabled}
+          aria-label="Allow downloads"
+          disabled={disabled}
+          onClick={() => savePatch({ downloadEnabled: !player.downloadEnabled })}
+          className={`inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors disabled:cursor-not-allowed ${
+            player.downloadEnabled ? "bg-emerald-500" : "bg-white/15"
+          }`}
+        >
+          <span
+            className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
+              player.downloadEnabled ? "translate-x-5" : "translate-x-0"
+            }`}
+          />
+        </button>
+      </div>
     </div>
   );
 }

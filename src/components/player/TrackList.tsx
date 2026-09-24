@@ -1,10 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import { Pause, Play } from "lucide-react";
+import { Download, Pause, Play } from "lucide-react";
 import { usePlayerStore } from "@/lib/player/store";
 import { formatTime } from "@/lib/player/format";
-import { trackArtist, trackCover, trackTitle } from "@/lib/player/fallbacks";
+import { trackArtist, trackCover, trackDownloadUrl, trackTitle } from "@/lib/player/fallbacks";
 import type { Player } from "@/lib/player/types";
 
 export default function TrackList({ player }: { player: Player }) {
@@ -24,13 +24,16 @@ export default function TrackList({ player }: { player: Player }) {
       {player.tracks.map((track, index) => {
         const active = isActivePlayer && index === activeTrackIndex;
         return (
-          <li key={track.id}>
+          <li
+            key={track.id}
+            className={`group flex items-center gap-1 rounded-xl px-2 py-2 transition-colors ${
+              active ? "bg-white/10" : "hover:bg-white/5"
+            }`}
+          >
             <button
               type="button"
               onClick={() => playTrack(player, index)}
-              className={`group flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors ${
-                active ? "bg-white/10" : "hover:bg-white/5"
-              }`}
+              className="flex min-w-0 flex-1 items-center gap-3 text-left"
             >
               <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-white/5">
                 <Image src={trackCover(track, player)} alt="" fill sizes="40px" className="object-cover" />
@@ -50,10 +53,19 @@ export default function TrackList({ player }: { player: Player }) {
                 <p className={`truncate text-sm ${active ? "text-white" : "text-white/80"}`}>{trackTitle(track)}</p>
                 <p className="truncate text-xs text-white/40">{trackArtist(track, player)}</p>
               </div>
-              <span className="shrink-0 text-[11px] tabular-nums text-white/30">
-                {formatTime(track.durationSec ?? 0)}
-              </span>
             </button>
+            <span className="shrink-0 text-[11px] tabular-nums text-white/30">{formatTime(track.durationSec ?? 0)}</span>
+            {player.downloadEnabled && (
+              <a
+                href={trackDownloadUrl(track)}
+                download
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/40 transition-colors hover:bg-white/10 hover:text-white"
+                aria-label={`Download ${trackTitle(track)}`}
+                title="Download"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </a>
+            )}
           </li>
         );
       })}

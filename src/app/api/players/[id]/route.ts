@@ -26,6 +26,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if ("title" in body) patch.title = typeof body.title === "string" ? body.title : null;
   if ("subtitle" in body) patch.subtitle = typeof body.subtitle === "string" ? body.subtitle : null;
   if ("kind" in body && (body.kind === "album" || body.kind === "mix")) patch.kind = body.kind;
+  if ("downloadEnabled" in body) patch.downloadEnabled = Boolean(body.downloadEnabled);
 
   try {
     const player = await updatePlayer(id, user.uid, patch);
