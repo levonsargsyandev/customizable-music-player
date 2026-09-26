@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { GripVertical, ImagePlus, Loader2, Trash2, UploadCloud } from "lucide-react";
 import type { Player, Track } from "@/lib/player/types";
 import { trackCover, trackTitle } from "@/lib/player/fallbacks";
-import { formatTime } from "@/lib/player/format";
+import { formatCount, formatTime } from "@/lib/player/format";
 import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { uploadTrackFile } from "@/lib/player/uploadTrack";
 import AudioRecorder from "./AudioRecorder";
@@ -366,6 +366,7 @@ function TrackRow({
         />
       </div>
 
+      <span className="hidden shrink-0 text-xs text-white/30 sm:inline">{formatCount(track.playCount ?? 0)} plays</span>
       <span className="shrink-0 text-xs tabular-nums text-white/30">{formatTime(track.durationSec ?? 0)}</span>
       <button
         type="button"

@@ -6,3 +6,8 @@ export function formatTime(seconds: number): string {
     .padStart(2, "0");
   return `${mins}:${secs}`;
 }
+
+// 950 -> "950", 1000 -> "1K", 1500 -> "1.5K", 1200000 -> "1.2M".
+export function formatCount(count: number): string {
+  return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(count);
+}

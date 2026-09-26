@@ -187,6 +187,31 @@ export function reorderTracks(playerId: string, uid: string, order: string[]): P
   });
 }
 
+// No uid/ownership check — called from the public /embed route, which has
+// no session at all. Deliberately doesn't touch `updatedAt`: a play isn't
+// a content edit, and bumping it here would make every track look
+// "recently edited" just from being listened to.
+//
+// Tracks live as a plain array on the player doc rather than their own
+// subcollection, so this is a full read-modify-write of that array inside
+// a transaction (same pattern every other track mutation above uses) —
+// not a targeted per-element increment, since Firestore has no atomic
+// update path into one element of an array field. Fine at this app's
+// scale; would need revisiting under heavy concurrent play traffic on a
+// single player.
+export async function incrementTrackPlayCount(playerId: string, trackId: string): Promise<void> {
+  const ref = playersRef().doc(playerId);
+  await getAdminDb().runTransaction(async (tx) => {
+    const doc = await tx.get(ref);
+    if (!doc.exists) return;
+    const player = docToPlayer(doc);
+    const index = player.tracks.findIndex((t) => t.id === trackId);
+    if (index === -1) return;
+    const tracks = player.tracks.map((t, i) => (i === index ? { ...t, playCount: (t.playCount ?? 0) + 1 } : t));
+    tx.update(ref, { tracks });
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Per-user settings (replaces the old single global Settings.logo)
 // ---------------------------------------------------------------------------

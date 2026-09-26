@@ -63,6 +63,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       artist: tagArtist,
       order: player.tracks.length,
       durationSec,
+      playCount: 0,
       cover: null,
       createdAt: now,
       updatedAt: now,

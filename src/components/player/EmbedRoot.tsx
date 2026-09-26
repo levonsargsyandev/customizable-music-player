@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePlayerStore } from "@/lib/player/store";
+import { engineRefs } from "@/lib/player/engine";
 import { displayCover, displayTitle, trackArtist, trackCover, trackTitle } from "@/lib/player/fallbacks";
 import type { Player } from "@/lib/player/types";
 import PlayerView from "./PlayerView";
@@ -54,6 +55,12 @@ function toAbsoluteUrl(url: string) {
  *    started playing) and `forceUnpin` (this embed asked to pin, and
  *    loader.js has taken over via a separate iframe instead) commands from
  *    the host.
+ *  - Counts a play (POSTs to /api/players/[id]/tracks/[trackId]/play) every
+ *    time the shared <audio> element actually starts playing while this is
+ *    the loaded player - this is the one thing here that has nothing to do
+ *    with the host page at all, it's just the one place in the app that
+ *    only ever runs for real embedded listeners, never for admin/preview
+ *    playback inside IndyPlayerV2 itself.
  *
  * Everything here no-ops outside an iframe (window.parent === window), e.g.
  * when visiting /embed/[playerId] directly — the fallback fixed dock bar
@@ -131,6 +138,39 @@ export default function EmbedRoot({ player, logoUrl }: { player: Player; logoUrl
       window.parent.postMessage({ source: MESSAGE_SOURCE, type: "playing", playerId: player.id }, "*");
     }
   }, [isPlaying, player.id]);
+
+  // The one thing here NOT gated on window.parent !== window - a play here
+  // is a real listen regardless of whether this page happens to be sitting
+  // in someone else's iframe at this exact moment, and it's still the
+  // right signal even for the dedicated, invisible iframe loader.js creates
+  // to back a pinned session (see loader.js) - that's still someone
+  // actually listening, just via the dock instead of this visible embed.
+  //
+  // Listens on the shared <audio> element itself rather than deriving this
+  // from the store's `isPlaying`/`activeTrackIndex`: a "play" event fires
+  // every time playback actually starts, whether that's an explicit click,
+  // resuming the same track after a pause (store.toggle() calls audio.play()
+  // directly, with no store state transition distinguishable from "was
+  // already playing"), or auto-advancing into the next track when one ends
+  // (store.next() keeps `isPlaying` true the whole time, so it never
+  // transitions false->true either) - reproducing that from store state
+  // would mean separately tracking every one of those paths, where the
+  // audio element already gives the exact right moment for free.
+  useEffect(() => {
+    const audio = engineRefs.audio;
+    if (!audio) return;
+
+    const onPlay = () => {
+      const s = usePlayerStore.getState();
+      if (s.activePlayer?.id !== player.id) return;
+      const track = s.activePlayer.tracks[s.activeTrackIndex];
+      if (!track) return;
+      fetch(`/api/players/${player.id}/tracks/${track.id}/play`, { method: "POST" }).catch(() => {});
+    };
+
+    audio.addEventListener("play", onPlay);
+    return () => audio.removeEventListener("play", onPlay);
+  }, [player.id]);
 
   // Keeps the host informed of ongoing playback state any time this
   // player is the one loaded here - not gated on this specific iframe

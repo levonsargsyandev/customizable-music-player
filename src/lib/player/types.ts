@@ -18,6 +18,11 @@ export interface Track {
   artist: string | null;
   order: number;
   durationSec: number | null;
+  // Only incremented for plays that happen through the public /embed
+  // route (see EmbedRoot.tsx) — never for playback inside the admin app
+  // itself. Absent on tracks created before this field existed; read it
+  // as `track.playCount ?? 0`.
+  playCount: number;
   audio: TrackAudio;
   cover: ImageRef | null;
   createdAt: string;
